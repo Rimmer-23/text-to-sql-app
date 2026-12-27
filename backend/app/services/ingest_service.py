@@ -108,22 +108,24 @@ def parse_file(file: UploadedFile) -> list[ParsedSheet]:
             ErrorCode.INVALID_FILE,
             f"'{file.filename}': unsupported file type, expected .csv, .xlsx or .xls",
         )
-    if extension != ".csv":
-        # TODO: Excel support, one table per sheet.
-        raise AppError(ErrorCode.INVALID_FILE, f"'{file.filename}': Excel is not supported yet")
 
-    frame = _read_csv(file)
-    frame, original_columns = _clean_frame(frame)
-    if frame.empty or not original_columns:
+    frames = {"": _read_csv(file)} if extension == ".csv" else _read_excel(file)
+    cleaned = {name: _clean_frame(frame) for name, frame in frames.items()}
+    filled = {name: (frame, cols) for name, (frame, cols) in cleaned.items() if not frame.empty}
+    if not filled:
         raise AppError(ErrorCode.INVALID_FILE, f"'{file.filename}': file contains no data")
 
+    stem = Path(file.filename).stem
     return [
         ParsedSheet(
             source_file=file.filename,
-            base_name=Path(file.filename).stem,
+            # A workbook with one sheet of data is named after the file, like a CSV: the sheet
+            # is usually just "Sheet1".
+            base_name=stem if len(filled) == 1 else f"{stem} {sheet_name}",
             frame=frame,
             original_columns=original_columns,
         )
+        for sheet_name, (frame, original_columns) in filled.items()
     ]
 
 
@@ -161,6 +163,40 @@ def _read_csv(file: UploadedFile) -> pd.DataFrame:
 
     # Semicolon/tab separated files usually come from locales with a decimal comma.
     frame.attrs["decimal_comma"] = delimiter != ","
+    return frame
+
+
+def _read_excel(file: UploadedFile) -> dict[str, pd.DataFrame]:
+    """All sheets by name, with cells as text so types are inferred the same way as for CSV."""
+    try:
+        sheets = pd.read_excel(io.BytesIO(file.content), sheet_name=None, header=None, dtype=str)
+    except Exception as exc:
+        # The two parsers behind this raise a dozen unrelated types on a broken file, from
+        # BadZipFile to KeyError, and none of their messages would help the user.
+        raise AppError(
+            ErrorCode.INVALID_FILE,
+            f"'{file.filename}': cannot read this Excel file. "
+            "It may be damaged or protected with a password.",
+        ) from exc
+    return {str(name): _promote_header(sheet) for name, sheet in sheets.items()}
+
+
+def _promote_header(sheet: pd.DataFrame) -> pd.DataFrame:
+    """Find the header row. Excel sheets often start with empty rows or a title above the table."""
+    sheet = sheet.dropna(axis=0, how="all").dropna(axis=1, how="all")
+    if sheet.shape[1] > 1:
+        # A single filled cell can't be the header of a table with several columns.
+        is_table_row = sheet.notna().sum(axis=1) > 1
+        sheet = sheet.loc[is_table_row.idxmax() :] if is_table_row.any() else sheet
+    if sheet.empty:
+        return sheet
+
+    header = sheet.iloc[0]
+    frame = sheet.iloc[1:].copy()
+    # Dates in the header come with a midnight time that nobody typed.
+    frame.columns = [
+        "" if pd.isna(cell) else str(cell).removesuffix(" 00:00:00") for cell in header
+    ]
     return frame
 
 

@@ -48,8 +48,8 @@ export function Composer({
       <button
         type="button"
         className="icon-button composer-attach"
-        aria-label="Add CSV files"
-        title="Add CSV files"
+        aria-label="Add files"
+        title="Add CSV or Excel files"
         onClick={onAddFiles}
       >
         <PaperclipIcon />

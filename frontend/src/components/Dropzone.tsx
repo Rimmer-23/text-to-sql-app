@@ -11,11 +11,11 @@ export function Dropzone({ busy, onChoose }: { busy: boolean; onChoose: () => vo
       animate={{ opacity: 1, y: 0 }}
       transition={{ ...SPRING, delay: 0.3 }}
     >
-      <p className="dropzone-title">Drop CSV files here</p>
+      <p className="dropzone-title">Drop CSV or Excel files here</p>
       <button type="button" className="button" disabled={busy} onClick={onChoose}>
         Choose files
       </button>
-      <p className="dropzone-hint">Files must be UTF-8 encoded.</p>
+      <p className="dropzone-hint">CSV files must be UTF-8 encoded.</p>
     </motion.div>
   );
 }

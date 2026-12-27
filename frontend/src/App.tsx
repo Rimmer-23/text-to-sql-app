@@ -104,11 +104,11 @@ export function App() {
                 <Greeting
                   key={needsData ? "upload" : "ask"}
                   title={
-                    needsData ? "Upload a CSV file to get started" : "What do you want to know?"
+                    needsData ? "Upload your data to get started" : "What do you want to know?"
                   }
                   text={
                     needsData
-                      ? "Each file becomes a table. Then ask about your tables in plain English."
+                      ? "Each file or Excel sheet becomes a table. Then ask about them in plain English."
                       : undefined
                   }
                 />
@@ -132,7 +132,7 @@ export function App() {
                 inputRef={questionInput}
                 placeholder={
                   tables.length === 0
-                    ? "Add a CSV file to ask questions"
+                    ? "Add a file to ask questions"
                     : isNewChat
                       ? "Ask about your data"
                       : "Ask a follow-up question"
@@ -155,7 +155,7 @@ export function App() {
         <input
           ref={fileInput}
           type="file"
-          accept=".csv,text/csv"
+          accept=".csv,.xlsx,.xls"
           multiple
           hidden
           data-testid="file-input"

@@ -1,7 +1,10 @@
+import io
 import sqlite3
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
+from openpyxl import Workbook
 
 from app.errors import AppError, ErrorCode
 from app.services.ingest_service import UploadedFile, ingest_files
@@ -11,6 +14,18 @@ from app.utils.naming import make_unique, normalize_column_name, normalize_table
 
 def csv_file(name: str, text: str, encoding: str = "utf-8") -> UploadedFile:
     return UploadedFile(filename=name, content=text.encode(encoding))
+
+
+def excel_file(name: str, sheets: dict[str, list[list]]) -> UploadedFile:
+    book = Workbook()
+    book.remove(book.active)
+    for title, rows in sheets.items():
+        sheet = book.create_sheet(title)
+        for row in rows:
+            sheet.append(row)
+    buffer = io.BytesIO()
+    book.save(buffer)
+    return UploadedFile(filename=name, content=buffer.getvalue())
 
 
 def fetch_all(db_path: Path, sql: str) -> list[tuple]:
@@ -162,6 +177,82 @@ def test_type_inference(db_path: Path) -> None:
     ]
 
 
+# --- Excel ----------------------------------------------------------------------------
+
+
+def test_excel_types(db_path: Path) -> None:
+    rows = [
+        ["City", "Amount ($)", "Qty", "Zip", "Day", "Moment", "Active"],
+        ["Prague", 100.5, 3, "01234", date(2025, 1, 15), datetime(2025, 1, 15, 10, 30), True],
+        ["Brno", 200, None, "60200", date(2025, 2, 1), datetime(2025, 2, 1), False],
+    ]
+    [table] = ingest_files(db_path, [excel_file("Sales 2025.xlsx", {"Sheet1": rows})])
+
+    assert table.name == "sales_2025"  # one sheet: named after the file
+    assert [(c.name, c.original_name, c.type) for c in table.columns][:3] == [
+        ("city", "City", "TEXT"),
+        ("amount", "Amount ($)", "REAL"),
+        ("qty", "Qty", "INTEGER"),
+    ]
+    assert fetch_all(db_path, "SELECT * FROM sales_2025") == [
+        ("Prague", 100.5, 3, "01234", "2025-01-15", "2025-01-15 10:30:00", "True"),
+        ("Brno", 200.0, None, "60200", "2025-02-01", "2025-02-01 00:00:00", "False"),
+    ]
+
+
+def test_each_excel_sheet_becomes_a_table(db_path: Path) -> None:
+    book = excel_file(
+        "Shop.xlsx",
+        {"Orders": [["id"], [1], [2]], "Empty": [], "Our Customers": [["name"], ["Ann"]]},
+    )
+    tables = ingest_files(db_path, [book, csv_file("extra.csv", "a\n1\n")])
+    assert [(t.name, t.source_file, t.row_count) for t in tables] == [
+        ("shop_orders", "Shop.xlsx", 2),
+        ("shop_our_customers", "Shop.xlsx", 1),
+        ("extra", "extra.csv", 1),
+    ]
+
+
+def test_excel_title_and_empty_rows_above_the_table(db_path: Path) -> None:
+    rows = [
+        [],
+        [None, "Sales report"],
+        [],
+        [None, "City", None, "Amount", "Amount", date(2025, 1, 1)],
+        [None, "Prague", "x", 1, 2, 3],
+        [],
+        [None, "Brno", None, 4, 5, 6],
+    ]
+    [table] = ingest_files(db_path, [excel_file("report.xlsx", {"S": rows})])
+    assert [c.name for c in table.columns] == [
+        "city",
+        "column_2",
+        "amount",
+        "amount_2",
+        "c_2025_01_01",
+    ]
+    assert fetch_all(db_path, "SELECT * FROM report") == [
+        ("Prague", "x", 1, 2, 3),
+        ("Brno", None, 4, 5, 6),
+    ]
+
+
+def test_old_excel_format(db_path: Path) -> None:
+    content = (Path(__file__).parent / "fixtures" / "old_format.xls").read_bytes()
+    tables = ingest_files(db_path, [UploadedFile("old.xls", content)])
+    assert [t.name for t in tables] == ["old_orders", "old_cities"]
+    assert fetch_all(db_path, "SELECT * FROM old_orders") == [
+        (1, "2025-01-15", 9.5),
+        (2, "2025-02-01", 20.0),
+    ]
+
+
+def test_excel_with_only_headers_has_no_data(db_path: Path) -> None:
+    with pytest.raises(AppError) as exc_info:
+        ingest_files(db_path, [excel_file("t.xlsx", {"A": [["x", "y"]], "B": []})])
+    assert "contains no data" in exc_info.value.message
+
+
 # --- errors ---------------------------------------------------------------------------
 
 
@@ -173,6 +264,7 @@ def test_type_inference(db_path: Path) -> None:
         UploadedFile("blank.csv", b"   \n\n"),
         UploadedFile("header_only.csv", b"a,b\n"),
         UploadedFile("book.xlsx", b"PK..."),
+        UploadedFile("text.xls", b"a,b\n1,2\n"),
     ],
 )
 def test_invalid_files(db_path: Path, file: UploadedFile) -> None:

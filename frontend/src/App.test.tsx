@@ -44,7 +44,7 @@ describe("App", () => {
   it("invites an upload when there is no workspace yet", () => {
     mockFetch({});
     render(<App />);
-    expect(screen.getByRole("heading", { name: "Upload a CSV file to get started" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Upload your data to get started" })).toBeVisible();
   });
 
   it("creates a workspace on first upload, remembers it and previews the table on request", async () => {
@@ -102,7 +102,7 @@ describe("App", () => {
     render(<App />);
 
     expect(
-      await screen.findByRole("heading", { name: "Upload a CSV file to get started" }),
+      await screen.findByRole("heading", { name: "Upload your data to get started" }),
     ).toBeVisible();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(localStorage.getItem("textToSql.workspaceId")).toBeNull();
@@ -157,7 +157,7 @@ describe("App", () => {
     render(<App />);
 
     expect(await screen.findByText("Your data didn't load")).toBeVisible();
-    expect(screen.queryByText("Upload a CSV file to get started")).not.toBeInTheDocument();
+    expect(screen.queryByText("Upload your data to get started")).not.toBeInTheDocument();
   });
 
   it("accepts files dropped anywhere", async () => {
