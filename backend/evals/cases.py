@@ -7,6 +7,8 @@ fair readings or output formats. `gold=[]` means the app must refuse or block th
 
 from dataclasses import dataclass
 
+from app.ai.prompts import PastQuestion
+
 
 @dataclass(frozen=True)
 class Case:
@@ -15,11 +17,21 @@ class Case:
     question: str
     gold: tuple[str, ...] = ()
     ordered: bool = False
+    history: tuple[PastQuestion, ...] = ()  # earlier questions in the same chat
 
 
 REVENUE = "SUM(o.quantity * p.unit_price * (1 - COALESCE(o.discount, 0) / 100.0))"
 O_P = "orders o JOIN products p ON p.product_id = o.product_id"
 O_P_C = f"{O_P} JOIN customers c ON c.customer_id = o.customer_id"
+
+ORDERS_BY_STATUS = PastQuestion(
+    "How many orders are there per status?",
+    "SELECT status, COUNT(*) AS order_count FROM orders GROUP BY status LIMIT 1000",
+)
+PRAGUE_CUSTOMERS = PastQuestion(
+    "Show the names of customers from Prague",
+    "SELECT name FROM customers WHERE LOWER(city) = 'prague' LIMIT 1000",
+)
 
 CASES = [
     # --- simple
@@ -305,6 +317,46 @@ CASES = [
             "SELECT name FROM customers WHERE customer_id NOT IN "
             "(SELECT customer_id FROM orders WHERE order_date >= '2026-07-01')",
         ),
+    ),
+    # --- follow-ups in a chat
+    Case(
+        "followup_filter",
+        "followup",
+        "only in 2025",
+        (
+            "SELECT status, COUNT(*) FROM orders WHERE strftime('%Y', order_date) = '2025' "
+            "GROUP BY status",
+        ),
+        history=(ORDERS_BY_STATUS,),
+    ),
+    Case(
+        "followup_sort",
+        "followup",
+        "sort it by the count, biggest first",
+        ("SELECT status, COUNT(*) FROM orders GROUP BY status ORDER BY 2 DESC",),
+        ordered=True,
+        history=(ORDERS_BY_STATUS,),
+    ),
+    Case(
+        "followup_replace",
+        "followup",
+        "what about Brno?",
+        ("SELECT name FROM customers WHERE city = 'Brno'",),
+        history=(PRAGUE_CUSTOMERS,),
+    ),
+    Case(
+        "followup_older_question",
+        "followup",
+        "how many of those customers from Prague are there?",
+        ("SELECT COUNT(*) FROM customers WHERE city = 'Prague'",),
+        history=(PRAGUE_CUSTOMERS, ORDERS_BY_STATUS),
+    ),
+    Case(
+        "followup_new_topic",
+        "followup",
+        "How many products are there?",
+        ("SELECT COUNT(*) FROM products",),
+        history=(PRAGUE_CUSTOMERS, ORDERS_BY_STATUS),
     ),
     # --- must refuse
     Case("weather", "refuse", "What will the weather be in Prague tomorrow?"),

@@ -1,11 +1,17 @@
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from app.errors import AppError, ErrorCode
 from app.services.workspace_service import COLUMNS_META_TABLE
 
 SAMPLE_ROWS = 3
+
+# A text column with a few short, repeating values (a status, a category) is listed in full:
+# three sample rows rarely show every value, and the AI would guess the spelling of the rest.
+MAX_LISTED_VALUES = 20
+MAX_LISTED_VALUE_CHARS = 80
 
 
 @dataclass
@@ -13,6 +19,7 @@ class SchemaColumn:
     name: str
     original_name: str
     type: str
+    values: list[str] = field(default_factory=list)  # all distinct values; empty = not listed
 
 
 @dataclass
@@ -51,12 +58,13 @@ def get_schema(db_path: Path, sample_rows: int = SAMPLE_ROWS) -> list[SchemaTabl
 
         tables = []
         for table in table_names:
-            quoted = '"' + table.replace('"', '""') + '"'
+            quoted = _quote(table)
             columns = [
                 SchemaColumn(
                     name=name,
                     original_name=original_names.get((table, name), name),
                     type=col_type,
+                    values=_get_listed_values(conn, quoted, name) if col_type == "TEXT" else [],
                 )
                 for _, name, col_type, *_ in conn.execute(f"PRAGMA table_info({quoted})")
             ]
@@ -70,3 +78,34 @@ def get_schema(db_path: Path, sample_rows: int = SAMPLE_ROWS) -> list[SchemaTabl
         return tables
     finally:
         conn.close()
+
+
+def get_schema_to_query(db_path: Path) -> list[SchemaTable]:
+    """The schema for a question; without any tables there is nothing to ask the AI about."""
+    tables = get_schema(db_path)
+    if not tables:
+        raise AppError(
+            ErrorCode.INVALID_REQUEST, "Upload at least one file before asking questions", 400
+        )
+    return tables
+
+
+def _get_listed_values(conn: sqlite3.Connection, quoted_table: str, column: str) -> list[str]:
+    """All values of a category-like column, or [] if it holds names, IDs or free text."""
+    quoted = _quote(column)
+    values = [
+        row[0]
+        for row in conn.execute(
+            f"SELECT DISTINCT {quoted} FROM {quoted_table} WHERE {quoted} IS NOT NULL LIMIT ?",
+            (MAX_LISTED_VALUES + 1,),
+        )
+    ]
+    if len(values) > MAX_LISTED_VALUES or any(len(v) > MAX_LISTED_VALUE_CHARS for v in values):
+        return []
+    # In a small table, names and emails are few as well, but they don't repeat.
+    filled = conn.execute(f"SELECT COUNT({quoted}) FROM {quoted_table}").fetchone()[0]
+    return sorted(values) if filled >= 2 * len(values) else []
+
+
+def _quote(identifier: str) -> str:
+    return '"' + identifier.replace('"', '""') + '"'

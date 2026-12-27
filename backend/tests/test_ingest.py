@@ -205,3 +205,32 @@ def test_schema_hides_service_tables_and_limits_samples(db_path: Path) -> None:
         ("product_name", "Product Name"),
     ]
     assert table.sample_rows == [[0, "item0"], [1, "item1"], [2, "item2"]]
+
+
+def _listed_values(db_path: Path, column: list[str]) -> list[str]:
+    rows = "\n".join(f"{i},{value}" for i, value in enumerate(column))
+    ingest_files(db_path, [csv_file("t.csv", f"id,value\n{rows}\n")])
+    return get_schema(db_path)[0].columns[1].values
+
+
+def test_schema_lists_all_values_of_a_category_column(db_path: Path) -> None:
+    # "Cancelled" is not in the three sample rows, and empty cells are not a value.
+    statuses = ["Returned", "Delivered", "Returned", "Delivered", "", "Cancelled", "Cancelled"]
+    assert _listed_values(db_path, statuses) == ["Cancelled", "Delivered", "Returned"]
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        ["Ann", "Bob", "Cid", "Ann"],  # hardly repeats: names, not categories
+        [f"tag{i}" for i in range(21)] * 2,  # too many
+        ["x" * 81, "x" * 81],  # free text
+        ["1", "2", "1", "2"],  # numbers don't need it
+    ],
+)
+def test_schema_does_not_list_other_columns(db_path: Path, column: list[str]) -> None:
+    assert _listed_values(db_path, column) == []
+
+
+def test_schema_lists_values_up_to_the_limit(db_path: Path) -> None:
+    assert len(_listed_values(db_path, [f"tag{i}" for i in range(20)] * 2)) == 20

@@ -1,0 +1,101 @@
+id,first_name,last_name,gender,city,email,registration_date,orders_count
+1,Artem,Dmitriev,Male,Tyumen,artem.dmitriev@example.net,2021-07-12,2
+2,Ivan,Zaytsev,Male,Tyumen,ivan.zaytsev@example.net,2023-02-23,1
+3,Alina,Egorova,Female,Rostov-on-Don,alina.egorova@example.net,2024-01-17,3
+4,Daniil,Borisov,Male,Tyumen,daniil.borisov@example.net,2022-06-24,5
+5,Alina,Sergeeva,Female,Krasnodar,alina.sergeeva@example.com,2026-06-23,0
+6,Darya,Fedorova,Female,Ufa,darya.fedorova@example.com,2026-11-19,13
+7,Timofey,Vasilev,Male,Samara,timofey.vasilev@example.org,2024-09-06,66
+8,Milana,Pavlova,Female,Voronezh,milana.pavlova@example.com,2025-08-18,15
+9,Igor,Frolov,Male,Chelyabinsk,igor.frolov@example.org,2026-08-15,12
+10,Darya,Stepanova,Female,Samara,darya.stepanova@example.com,2023-02-02,0
+11,Sofya,Pavlova,Female,Voronezh,sofya.pavlova@example.com,2023-09-11,29
+12,Vladislav,Nikolaev,Male,Omsk,vladislav.nikolaev@example.net,2023-09-11,11
+13,Alina,Nikitina,Female,Chelyabinsk,alina.nikitina@example.com,2024-01-19,36
+14,Milana,Ivanova,Female,Perm,milana.ivanova@example.org,2023-06-25,0
+15,Tatyana,Nikolaeva,Female,Yekaterinburg,tatyana.nikolaeva@example.com,2020-09-13,25
+16,Maksim,Petrov,Male,Rostov-on-Don,maksim.petrov@example.org,2018-10-11,45
+17,Evgeniy,Novikov,Male,Novosibirsk,evgeniy.novikov@example.net,2023-05-01,35
+18,Irina,Pavlova,Female,Voronezh,irina.pavlova@example.net,2022-09-30,40
+19,Veronika,Alekseeva,Female,Rostov-on-Don,veronika.alekseeva@example.org,2022-06-23,63
+20,Vladislav,Nikitin,Male,Krasnodar,vladislav.nikitin@example.net,2023-01-24,1
+21,Ilya,Vasilev,Male,Nizhny Novgorod,ilya.vasilev@example.com,2024-08-06,9
+22,Daniil,Semenov,Male,Moscow,daniil.semenov@example.com,2025-12-09,11
+23,Dmitriy,Andreev,Male,Saint Petersburg,dmitriy.andreev@example.net,2020-09-01,3
+24,Kseniya,Lebedeva,Female,Voronezh,kseniya.lebedeva@example.com,2026-02-10,32
+25,Alisa,Dmitrieva,Female,Krasnodar,alisa.dmitrieva@example.com,2026-10-19,7
+26,Egor,Alekseev,Male,Saint Petersburg,egor.alekseev@example.com,2025-05-23,6
+27,Viktoriya,Soloveva,Female,Krasnodar,viktoriya.soloveva@example.net,2018-08-10,13
+28,Vladislav,Sokolov,Male,Moscow,vladislav.sokolov@example.org,2026-03-02,4
+29,Darya,Egorova,Female,Yekaterinburg,darya.egorova@example.com,2024-01-06,7
+30,Egor,Volkov,Male,Kazan,egor.volkov@example.org,2020-10-20,24
+31,Maksim,Yakovlev,Male,Chelyabinsk,maksim.yakovlev@example.net,2019-02-06,0
+32,Evgeniy,Ivanov,Male,Saint Petersburg,evgeniy.ivanov@example.com,2019-11-13,6
+33,Natalya,Popova,Female,Novosibirsk,natalya.popova@example.org,2018-01-09,50
+34,Polina,Grigoreva,Female,Kazan,polina.grigoreva@example.org,2025-10-24,37
+35,Veronika,Vorobeva,Female,Novosibirsk,veronika.vorobeva@example.com,2021-04-30,2
+36,Dmitriy,Korolev,Male,Rostov-on-Don,dmitriy.korolev@example.net,2018-09-07,16
+37,Mariya,Popova,Female,Perm,mariya.popova@example.org,2023-08-22,30
+38,Milana,Morozova,Female,Moscow,milana.morozova@example.net,2018-11-25,22
+39,Elena,Guseva,Female,Saint Petersburg,elena.guseva@example.net,2020-08-21,6
+40,Daniil,Egorov,Male,Perm,daniil.egorov@example.net,2018-06-12,11
+41,Egor,Korolev,Male,Perm,egor.korolev@example.net,2021-07-19,32
+42,Artem,Orlov,Male,Yekaterinburg,artem.orlov@example.org,2022-06-10,1
+43,Arseniy,Orlov,Male,Tyumen,arseniy.orlov@example.com,2018-02-08,7
+44,Daniil,Sokolov,Male,Saint Petersburg,daniil.sokolov@example.net,2020-05-23,8
+45,Andrey,Makarov,Male,Tyumen,andrey.makarov@example.com,2020-09-27,5
+46,Irina,Yakovleva,Female,Omsk,irina.yakovleva@example.net,2025-11-21,4
+47,Svetlana,Kuzmina,Female,Moscow,svetlana.kuzmina@example.net,2024-03-21,4
+48,Kristina,Sokolova,Female,Tyumen,kristina.sokolova@example.com,2020-12-19,1
+49,Sergey,Aleksandrov,Male,Novosibirsk,sergey.aleksandrov@example.org,2021-02-28,11
+50,Vladimir,Andreev,Male,Yekaterinburg,vladimir.andreev@example.net,2025-02-10,23
+51,Milana,Vorobeva,Female,Kazan,milana.vorobeva@example.com,2019-01-14,12
+52,Kirill,Kuznetsov,Male,Moscow,kirill.kuznetsov@example.org,2026-08-25,1
+53,Kirill,Morozov,Male,Rostov-on-Don,kirill.morozov@example.org,2024-03-09,14
+54,Veronika,Ivanova,Female,Saint Petersburg,veronika.ivanova@example.com,2025-10-01,28
+55,Evgeniy,Kuznetsov,Male,Omsk,evgeniy.kuznetsov@example.org,2024-07-13,9
+56,Egor,Novikov,Male,Moscow,egor.novikov@example.org,2022-02-02,27
+57,Mariya,Makarova,Female,Yekaterinburg,mariya.makarova@example.net,2020-10-19,13
+58,Tatyana,Aleksandrova,Female,Tyumen,tatyana.aleksandrova@example.org,2024-12-17,16
+59,Ilya,Morozov,Male,Chelyabinsk,ilya.morozov@example.com,2022-08-16,0
+60,Sofya,Andreeva,Female,Chelyabinsk,sofya.andreeva@example.org,2025-07-06,23
+61,Ilya,Kozlov,Male,Novosibirsk,ilya.kozlov@example.net,2019-03-19,5
+62,Dmitriy,Romanov,Male,Yekaterinburg,dmitriy.romanov@example.com,2023-03-01,5
+63,Ilya,Semenov,Male,Moscow,ilya.semenov@example.net,2020-03-02,6
+64,Polina,Vasileva,Female,Chelyabinsk,polina.vasileva@example.org,2021-12-09,12
+65,Natalya,Frolova,Female,Nizhny Novgorod,natalya.frolova@example.com,2019-04-18,25
+66,Kirill,Volkov,Male,Perm,kirill.volkov@example.org,2018-06-06,1
+67,Viktoriya,Makarova,Female,Rostov-on-Don,viktoriya.makarova@example.org,2022-11-23,11
+68,Denis,Mikhaylov,Male,Samara,denis.mikhaylov@example.net,2020-02-18,3
+69,Marina,Borisova,Female,Moscow,marina.borisova@example.net,2024-01-15,13
+70,Pavel,Alekseev,Male,Nizhny Novgorod,pavel.alekseev@example.org,2018-10-14,35
+71,Nikita,Kiselev,Male,Nizhny Novgorod,nikita.kiselev@example.net,2019-05-26,15
+72,Olga,Sergeeva,Female,Kazan,olga.sergeeva@example.net,2022-07-31,4
+73,Marina,Stepanova,Female,Voronezh,marina.stepanova@example.com,2020-02-25,6
+74,Natalya,Volkova,Female,Perm,natalya.volkova@example.net,2021-05-17,6
+75,Anna,Nikolaeva,Female,Kazan,anna.nikolaeva@example.com,2022-10-27,18
+76,Valeriya,Orlova,Female,Krasnodar,valeriya.orlova@example.org,2022-12-17,13
+77,Denis,Romanov,Male,Chelyabinsk,denis.romanov@example.net,2019-11-27,12
+78,Kristina,Kiseleva,Female,Nizhny Novgorod,kristina.kiseleva@example.com,2026-06-04,3
+79,Olga,Semenova,Female,Chelyabinsk,olga.semenova@example.com,2019-08-27,0
+80,Arina,Romanova,Female,Perm,arina.romanova@example.com,2023-02-09,6
+81,Svetlana,Dmitrieva,Female,Yekaterinburg,svetlana.dmitrieva@example.net,2025-10-23,5
+82,Roman,Egorov,Male,Novosibirsk,roman.egorov@example.net,2025-09-17,0
+83,Ruslan,Sokolov,Male,Chelyabinsk,ruslan.sokolov@example.org,2020-06-15,2
+84,Marina,Kuzmina,Female,Krasnodar,marina.kuzmina@example.com,2024-04-02,3
+85,Darya,Grigoreva,Female,Novosibirsk,darya.grigoreva@example.org,2025-06-27,9
+86,Evgeniy,Gusev,Male,Nizhny Novgorod,evgeniy.gusev@example.org,2024-11-14,20
+87,Milana,Borisova,Female,Omsk,milana.borisova@example.net,2023-01-01,27
+88,Sofya,Romanova,Female,Krasnodar,sofya.romanova@example.org,2026-06-07,3
+89,Vladislav,Kozlov,Male,Chelyabinsk,vladislav.kozlov@example.net,2023-06-08,11
+90,Polina,Yakovleva,Female,Saint Petersburg,polina.yakovleva@example.net,2021-03-16,3
+91,Yuliya,Orlova,Female,Tyumen,yuliya.orlova@example.net,2018-11-27,1
+92,Ilya,Zakharov,Male,Rostov-on-Don,ilya.zakharov@example.com,2025-12-03,2
+93,Egor,Solovev,Male,Nizhny Novgorod,egor.solovev@example.net,2023-03-24,6
+94,Artem,Solovev,Male,Samara,artem.solovev@example.net,2025-10-19,0
+95,Ruslan,Dmitriev,Male,Samara,ruslan.dmitriev@example.org,2018-01-25,34
+96,Mikhail,Zakharov,Male,Omsk,mikhail.zakharov@example.org,2024-01-14,16
+97,Veronika,Guseva,Female,Tyumen,veronika.guseva@example.com,2023-06-23,2
+98,Egor,Vorobev,Male,Moscow,egor.vorobev@example.org,2021-10-08,13
+99,Roman,Morozov,Male,Omsk,roman.morozov@example.org,2019-06-07,47
+100,Veronika,Smirnova,Female,Tyumen,veronika.smirnova@example.org,2024-08-21,9

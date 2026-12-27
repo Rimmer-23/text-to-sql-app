@@ -4,9 +4,11 @@ If the query is broken (bad syntax, a column that doesn't exist), the AI gets on
 it. Its second answer goes through exactly the same checks as the first.
 """
 
+from collections.abc import Sequence
 from pathlib import Path
 
 from app.ai.base import AIProvider
+from app.ai.prompts import PastQuestion
 from app.errors import AppError
 from app.services import query_service
 from app.services.query_service import QueryResult
@@ -22,6 +24,7 @@ def answer_question(
     schema: list[SchemaTable],
     question: str,
     *,
+    history: Sequence[PastQuestion] = (),
     max_rows: int,
     timeout_seconds: float,
 ) -> QueryResult:
@@ -34,14 +37,14 @@ def answer_question(
             exc.sql = sql  # show the user what the AI wrote when it is blocked or fails
             raise
 
-    sql = ai.generate_sql(schema, question)
+    sql = ai.generate_sql(schema, question, history)
     try:
         return run(sql)
     except AppError as failure:
         if not failure.fixable_sql:
             raise
         try:
-            fixed_sql = ai.fix_sql(schema, question, sql, failure.message)
+            fixed_sql = ai.fix_sql(schema, question, sql, failure.message, history)
         except AppError as exc:
             if exc.status_code == _CANNOT_ANSWER_STATUS:
                 raise  # the model's reason says more than the SQL error

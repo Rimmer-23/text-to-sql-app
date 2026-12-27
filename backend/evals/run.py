@@ -117,6 +117,7 @@ def run_case(case: Case, ai: ThrottledAI, db_path: Path) -> dict[str, Any]:
             db_path,
             schema_service.get_schema(db_path),
             case.question,
+            history=case.history,
             max_rows=1000,
             timeout_seconds=5,
         )

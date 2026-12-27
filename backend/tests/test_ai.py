@@ -6,7 +6,7 @@ from google.genai import errors as genai_errors
 from app.ai.base import AIProvider, extract_sql
 from app.ai.factory import _build_provider
 from app.ai.gemini import GeminiProvider
-from app.ai.prompts import SYSTEM_PROMPT, build_user_prompt
+from app.ai.prompts import SYSTEM_PROMPT, PastQuestion, build_fix_prompt, build_user_prompt
 from app.errors import AppError, ErrorCode
 from app.services.schema_service import SchemaColumn, SchemaTable
 
@@ -64,6 +64,26 @@ def test_prompt_contains_schema_original_names_samples_and_question() -> None:
     assert '"amount" INTEGER\n' in prompt  # no redundant original name
     assert '["Praha", 100]' in prompt
     assert prompt.endswith("Question: Top cities by amount")
+
+
+def test_prompt_includes_the_conversation_only_when_there_is_one() -> None:
+    history = [PastQuestion("Sales by city", "SELECT 1"), PastQuestion("Only Brno", "SELECT 2")]
+    prompt = build_user_prompt([SALES], "sort it", history)
+    assert "Question: Sales by city\nSQL:\nSELECT 1\n" in prompt
+    assert prompt.index("Sales by city") < prompt.index("Only Brno")
+    assert prompt.endswith("Question: sort it")
+    assert "SELECT 2" in build_fix_prompt([SALES], "sort it", "SELEC", "syntax", history)
+    assert "conversation" not in build_user_prompt([SALES], "sort it")
+
+
+def test_prompt_lists_all_values_of_category_columns() -> None:
+    status = SchemaColumn(
+        name="status", original_name="Status", type="TEXT", values=["Cancelled", 'On "hold"']
+    )
+    orders = SchemaTable(name="orders", row_count=9, columns=[status], sample_rows=[])
+    prompt = build_user_prompt([orders], "q")
+    assert r'(original name: "Status")  (all values: ["Cancelled", "On \"hold\""])' in prompt
+    assert "all values" not in build_user_prompt([SALES], "q")
 
 
 def test_prompt_truncates_long_sample_values() -> None:
