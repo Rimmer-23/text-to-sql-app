@@ -118,6 +118,60 @@ describe("asking questions", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
+  it("explains the answer in plain words when the AI did", async () => {
+    await renderWithData(() => result({ explanation: "Adds up all sales, refunds included." }));
+    await ask("Total amount by city");
+    expect(await screen.findByText("Adds up all sales, refunds included.")).toBeVisible();
+  });
+
+  it("draws a chart only when asked to", async () => {
+    await renderWithData(() => result());
+    await ask("Total amount by city");
+    const button = await screen.findByRole("button", { name: "Show chart" });
+    expect(screen.queryByRole("figure")).not.toBeInTheDocument();
+
+    await userEvent.click(button);
+    const chart = screen.getByRole("figure", { name: "total by city" });
+    expect(
+      within(chart)
+        .getAllByRole("listitem")
+        .map((bar) => bar.textContent),
+    ).toEqual(["Brno310.0", "Prague180.5"]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Hide chart" }));
+    await waitFor(() => expect(screen.queryByRole("figure")).not.toBeInTheDocument());
+  });
+
+  it("switches the chart between measures and reads a line with the keyboard", async () => {
+    await renderWithData(() =>
+      result({
+        columns: ["month", "orders", "revenue"],
+        rows: [
+          ["2025-01", 1, 10.5],
+          ["2025-02", 2, 20],
+          ["2025-03", 3, 30],
+        ],
+      }),
+    );
+    await ask("By month");
+    await userEvent.click(await screen.findByRole("button", { name: "Show chart" }));
+    await userEvent.click(screen.getByRole("button", { name: "revenue" }));
+
+    const line = screen.getByRole("img", { name: "Line chart of revenue, 2025-01 to 2025-03" });
+    line.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(screen.getByText("10.5", { selector: "strong" })).toBeVisible();
+    await userEvent.keyboard("{End}");
+    expect(screen.getByText("30.0", { selector: "strong" })).toBeVisible();
+  });
+
+  it("offers no chart when there is nothing to compare", async () => {
+    await renderWithData(() => result({ columns: ["city"], rows: [["Brno"], ["Prague"]] }));
+    await ask("Cities");
+    await screen.findByRole("table", { name: "Query result" });
+    expect(screen.queryByRole("button", { name: "Show chart" })).not.toBeInTheDocument();
+  });
+
   it("asks a suggested question", async () => {
     const calls = await renderWithData(() => result());
     await userEvent.click(screen.getByRole("button", { name: "How many rows are in sales?" }));

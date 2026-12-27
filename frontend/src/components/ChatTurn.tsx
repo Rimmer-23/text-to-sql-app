@@ -2,11 +2,13 @@ import { motion } from "motion/react";
 import { useId, useState } from "react";
 import type { Ref } from "react";
 
+import { chartFor } from "../chartData";
 import { downloadCsv } from "../csv";
 import { plural } from "../format";
 import type { Turn } from "../hooks/useChats";
 import { SPRING } from "../motion";
 import type { QueryResponse } from "../types";
+import { ChartToggle } from "./ChartToggle";
 import { Mark } from "./Mark";
 import { QueryError } from "./QueryError";
 import { ResultTable } from "./ResultTable";
@@ -27,6 +29,8 @@ export function ChatTurn({ ref, turn, onRetry }: ChatTurnProps) {
   const [live] = useState(turn.status === "pending");
 
   const isSingle = turn.status === "answered" && isSingleValue(turn.result);
+
+  const chart = turn.status === "answered" ? chartFor(turn.result) : null;
 
   return (
     <li ref={ref} className="turn" data-live={live || undefined}>
@@ -49,6 +53,9 @@ export function ChatTurn({ ref, turn, onRetry }: ChatTurnProps) {
         >
           <Mark state={turn.status === "pending" ? "thinking" : undefined} />
           <div className="answer-body">
+            {turn.status === "answered" && turn.result.explanation && (
+              <p className="answer-explanation">{turn.result.explanation}</p>
+            )}
             {/* Next to a single value "1 row" says nothing new, but it still announces the answer. */}
             <p className={isSingle ? "visually-hidden" : "answer-status"} aria-live="polite">
               {turn.status === "pending" && (
@@ -65,6 +72,7 @@ export function ChatTurn({ ref, turn, onRetry }: ChatTurnProps) {
                   <ResultTable result={turn.result} />
                 )}
                 <div className="answer-actions">
+                  {chart && <ChartToggle data={chart} />}
                   <SqlPreview sql={turn.result.sql} />
                   {turn.result.row_count > 0 && (
                     <button

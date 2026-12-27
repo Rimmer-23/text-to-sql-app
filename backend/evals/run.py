@@ -109,7 +109,7 @@ def run_case(case: Case, ai: ThrottledAI, db_path: Path) -> dict[str, Any]:
     def query(sql: str) -> list[list[Any]]:
         return query_service.run_query(db_path, sql, max_rows=1000, timeout_seconds=5).rows
 
-    sql, rows, detail = None, None, ""
+    sql, rows, explanation, detail = None, None, None, ""
     requests_before, busy_before = ai.requests, ai.busy_seconds
     try:
         result = question_service.answer_question(
@@ -121,7 +121,7 @@ def run_case(case: Case, ai: ThrottledAI, db_path: Path) -> dict[str, Any]:
             max_rows=1000,
             timeout_seconds=5,
         )
-        sql, rows = result.sql, result.rows
+        sql, rows, explanation = result.sql, result.rows, result.explanation
     except AppError as exc:
         sql, detail = exc.sql, exc.message
         if exc.code == ErrorCode.AI_ERROR:
@@ -144,6 +144,7 @@ def run_case(case: Case, ai: ThrottledAI, db_path: Path) -> dict[str, Any]:
         "passed": passed,
         "outcome": outcome,
         "sql": sql,
+        "explanation": explanation,
         "rows": rows[:5] if rows is not None else None,
         "detail": detail,
         "needed_fix": ai.requests - requests_before > 1,
@@ -190,6 +191,9 @@ def main() -> int:
     for category, passes in by_category.items():
         print(f"  {category:<10} {sum(passes)}/{len(passes)}")
     print(f"Needed a fix: {sum(result['needed_fix'] for result in results)}")
+    answered = [result for result in results if result["rows"] is not None]
+    explained = sum(result["explanation"] is not None for result in answered)
+    print(f"Explained: {explained} of {len(answered)} answers")
     print("Outcomes:", dict(Counter(result["outcome"] for result in results)))
 
     RESULTS_DIR.mkdir(exist_ok=True)

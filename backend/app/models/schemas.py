@@ -62,6 +62,7 @@ class QueryResponse(BaseModel):
     rows: list[list[Any]]
     row_count: int
     truncated: bool
+    explanation: str | None = None  # by the AI, in plain words; missing in older chats
 
 
 class MessageError(ErrorDetail):

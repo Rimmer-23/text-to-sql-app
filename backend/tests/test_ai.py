@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 from google.genai import errors as genai_errors
 
-from app.ai.base import AIProvider, extract_sql
+from app.ai.base import AIProvider, GeneratedQuery, extract_sql, parse_answer
 from app.ai.factory import _build_provider
 from app.ai.gemini import GeminiProvider
 from app.ai.prompts import SYSTEM_PROMPT, PastQuestion, build_fix_prompt, build_user_prompt
@@ -37,6 +37,33 @@ SALES = SchemaTable(
 )
 def test_extract_sql_strips_markdown(raw: str) -> None:
     assert extract_sql(raw) == "SELECT 1"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "SELECT 1\nEXPLANATION: Counts\n all orders.",
+        "```sql\nSELECT 1\n```\nEXPLANATION: Counts all orders.",
+        "```sql\nSELECT 1\nEXPLANATION: Counts all orders.\n```",
+        "SELECT 1\n\n-- EXPLANATION: Counts all orders.",
+    ],
+)
+def test_explanation_is_split_from_the_sql(raw: str) -> None:
+    assert parse_answer(raw) == GeneratedQuery("SELECT 1", "Counts all orders.")
+
+
+def test_explanation_is_optional() -> None:
+    assert parse_answer("SELECT 1").explanation is None
+    assert parse_answer("SELECT 1\nEXPLANATION:  ") == GeneratedQuery("SELECT 1", None)
+    # Inside a value it is part of the query.
+    sql = "SELECT 'EXPLANATION: x' AS note"
+    assert parse_answer(sql) == GeneratedQuery(sql, None)
+
+
+def test_refusal_wins_over_an_explanation() -> None:
+    with pytest.raises(AppError) as exc_info:
+        parse_answer("CANNOT_ANSWER: no weather data\nEXPLANATION: There is none.")
+    assert exc_info.value.message == "no weather data"
 
 
 def test_cannot_answer_becomes_readable_error() -> None:
@@ -99,7 +126,7 @@ def test_generate_sql_sends_system_and_user_prompt_and_cleans_answer() -> None:
             return "```sql\nSELECT * FROM sales\n```"
 
     provider = Recorder()
-    assert provider.generate_sql([SALES], "everything") == "SELECT * FROM sales"
+    assert provider.generate_sql([SALES], "everything") == GeneratedQuery("SELECT * FROM sales")
     assert provider.calls[0] == SYSTEM_PROMPT
     assert "Question: everything" in provider.calls[1]
 

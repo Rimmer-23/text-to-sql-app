@@ -8,6 +8,7 @@ The returned SQL is still untrusted: callers must run it through `sql_guard`.
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from app.ai.prompts import SYSTEM_PROMPT, PastQuestion, build_fix_prompt, build_user_prompt
 from app.errors import AppError, ErrorCode
@@ -17,16 +18,27 @@ from app.services.schema_service import SchemaTable
 # question, so the user sees the reason instead of the result of a made-up query.
 CANNOT_ANSWER_MARKER = "CANNOT_ANSWER"
 
+# On its own line after the query. Optional: a model that skips it has still answered.
+_EXPLANATION = re.compile(r"^[ \t]*(?:--[ \t]*)?EXPLANATION:(.*)\Z", re.MULTILINE | re.DOTALL)
+_MAX_EXPLANATION_CHARS = 500
+
 _FENCED_BLOCK = re.compile(r"```[A-Za-z]*\s*(.*?)```", re.DOTALL)
 _OPENING_FENCE = re.compile(r"^```[A-Za-z]*\s*")
+
+
+@dataclass(frozen=True)
+class GeneratedQuery:
+    sql: str
+    explanation: str | None = None  # what the query does, in plain words; written by the model
 
 
 class AIProvider(ABC):
     def generate_sql(
         self, schema: list[SchemaTable], question: str, history: Sequence[PastQuestion] = ()
-    ) -> str:
-        raw = self.complete(SYSTEM_PROMPT, build_user_prompt(schema, question, history))
-        return extract_sql(raw)
+    ) -> GeneratedQuery:
+        return parse_answer(
+            self.complete(SYSTEM_PROMPT, build_user_prompt(schema, question, history))
+        )
 
     def fix_sql(
         self,
@@ -35,10 +47,9 @@ class AIProvider(ABC):
         failed_sql: str,
         error: str,
         history: Sequence[PastQuestion] = (),
-    ) -> str:
+    ) -> GeneratedQuery:
         prompt = build_fix_prompt(schema, question, failed_sql, error, history)
-        raw = self.complete(SYSTEM_PROMPT, prompt)
-        return extract_sql(raw)
+        return parse_answer(self.complete(SYSTEM_PROMPT, prompt))
 
     @abstractmethod
     def complete(self, system_prompt: str, user_prompt: str) -> str:
@@ -46,6 +57,15 @@ class AIProvider(ABC):
 
         Must raise AppError(AI_ERROR) on any provider failure.
         """
+
+
+def parse_answer(raw: str) -> GeneratedQuery:
+    """Split the model's answer into the query and its explanation."""
+    match = _EXPLANATION.search(raw)
+    if match is None:
+        return GeneratedQuery(extract_sql(raw))
+    text = " ".join(match.group(1).replace("```", " ").split())
+    return GeneratedQuery(extract_sql(raw[: match.start()]), text[:_MAX_EXPLANATION_CHARS] or None)
 
 
 def extract_sql(raw: str) -> str:

@@ -67,6 +67,16 @@ def test_first_question_starts_a_chat(client: TestClient, fake_ai: FakeAI, works
     assert chat["messages"] == [message]
 
 
+def test_explanation_is_returned_and_remembered(
+    client: TestClient, fake_ai: FakeAI, workspace: str
+) -> None:
+    fake_ai.answer = "SELECT COUNT(*) AS n FROM sales\nEXPLANATION: Counts all sales."
+    message = ask(client, workspace, "How many?").json()
+    assert message["result"]["explanation"] == "Counts all sales."
+    assert "EXPLANATION" not in message["result"]["sql"]
+    assert client.get(f"{workspace}/chats/{CHAT}").json()["messages"] == [message]
+
+
 def test_follow_up_sees_earlier_questions_but_not_results(
     client: TestClient, fake_ai: FakeAI, workspace: str
 ) -> None:

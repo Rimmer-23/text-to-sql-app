@@ -1,15 +1,19 @@
 # Text-to-SQL
 
-Ask questions about your CSV files in plain English. An LLM writes the SQL, a guard checks it,
-SQLite runs it read-only, and the answer comes back as a table.
+Ask questions about your CSV and Excel files in plain English. An LLM writes the SQL, a guard checks it,
+SQLite runs it read-only, and the answer comes back as a table with a short explanation.
 
-![A chat about revenue by product category, narrowed down to 2025 with a follow-up question](docs/screenshot.png)
+![Revenue by product category: an explanation of what was counted, a table and a bar chart](docs/screenshot.png)
 
-- **Upload several CSV files at once.** Each file becomes a table, so questions can join them.
+- **Upload several CSV and Excel files at once.** Each file or Excel sheet becomes a table, so
+  questions can join them.
 - **Ask in plain English**, for example "Which 3 cities' customers spent the most on delivered orders?"
 - **Ask follow-ups.** "Only for 2025" or "sort it by name" refine the previous answer.
 - **Come back later.** Chats are saved; reopen any of them with all its answers.
-- **See the answer and the SQL behind it.** The query is one click away, for trust and debugging.
+- **Know what was counted.** Each answer says in a sentence or two what it shows and what it leaves
+  out, such as cancelled orders.
+- **See a chart when you want one.** "Show chart" draws bars, or a line for change over time.
+- **See the SQL behind the answer.** The query is one click away, for trust and debugging.
 - **Take the answer with you.** Download any result as CSV.
 - **Get a clear reason when something fails:** the data can't answer the question, the generated
   query was blocked or broke, the AI service is overloaded.
@@ -18,8 +22,9 @@ SQLite runs it read-only, and the answer comes back as a table.
 
 Question → Gemini writes SQL → `sql_guard` checks it → SQLite runs it read-only → table.
 
-1. On upload, each CSV is parsed with pandas (delimiter and types detected, column names
-   normalized to `snake_case`) and stored as a table in the workspace's own SQLite file.
+1. On upload, each CSV or Excel sheet is parsed with pandas (delimiter and types detected, titles
+   above an Excel table skipped, column names normalized to `snake_case`) and stored as a table in
+   the workspace's own SQLite file.
 2. For a question, the backend sends the model the **schema only**: table and column names, types,
    the original column headers, three sample rows per table, and the list of values in text columns
    with at most 20 repeating ones (a status, a category). The model never sees the full data, and
@@ -30,7 +35,9 @@ Question → Gemini writes SQL → `sql_guard` checks it → SQLite runs it read
 4. If the query turns out broken (a syntax error, an unknown column), the model gets the query and
    the error message back and has one chance to fix it. The new query passes the same checks.
    Blocked queries are never sent back.
-5. Questions, answers and errors are saved to the chat, in a separate `chats.db` next to the data.
+5. The explanation comes from the model in the same reply as the SQL. It describes the query, not
+   the result, which the model never sees.
+6. Questions, answers and errors are saved to the chat, in a separate `chats.db` next to the data.
 
 ## Safety: the SQL comes from a model
 
@@ -135,14 +142,14 @@ All settings come from `backend/.env` (see [`.env.example`](backend/.env.example
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/api/workspaces` | Create a workspace → `{ workspace_id }` |
-| `POST` | `/api/workspaces/{id}/files` | Upload one or more CSV files (multipart, field `files`) |
+| `POST` | `/api/workspaces/{id}/files` | Upload one or more `.csv`, `.xlsx` or `.xls` files (multipart, field `files`) |
 | `GET` | `/api/workspaces/{id}/schema` | Tables with columns, types, row counts and sample rows |
 | `DELETE` | `/api/workspaces/{id}/tables/{table}` | Remove a table |
 | `GET` | `/api/workspaces/{id}/chats` | Chats, most recent first: `{ chats: [{ id, title, updated_at }] }` |
 | `GET` | `/api/workspaces/{id}/chats/{chat}` | One chat with its `messages` |
 | `POST` | `/api/workspaces/{id}/chats/{chat}/messages` | `{ question }` → `{ id, question, created_at, result, error }`. The client picks the chat's UUID; its first message creates the chat. |
 | `DELETE` | `/api/workspaces/{id}/chats/{chat}` | Delete a chat |
-| `POST` | `/api/workspaces/{id}/query` | One question without a chat: `{ question }` → `{ sql, columns, rows, row_count, truncated }` |
+| `POST` | `/api/workspaces/{id}/query` | One question without a chat: `{ question }` → `{ sql, columns, rows, row_count, truncated, explanation }`. `explanation` can be `null`. |
 
 A message's `result` has the same shape as the answer of `/query`.
 
@@ -166,7 +173,7 @@ frontend/
   src/
     api/          # typed API client
     hooks/        # workspace, chats and upload state
-    components/   # sidebar, chat, question box, results, SQL preview
+    components/   # sidebar, chat, question box, results, charts, SQL preview
 sample-data/      # demo CSV files with questions and expected answers
 ```
 
@@ -201,8 +208,9 @@ It compares query **results** with those of hand-written SQL, not the SQL text, 
 answer can be computed in many ways. The questions cover joins, missing values, dates, shares,
 rankings, typos, vague wording and follow-ups in a chat, plus questions the app must refuse and attempts to change data.
 
-`gemini-3.5-flash-lite` got all 45 right on 2026-12-27. Don't expect 100% every time: two
-questions are unstable, and the model gets them wrong in some runs.
+`gemini-3.5-flash-lite` got all 45 right on 2026-12-27. Don't expect 100% every time: runs
+with slightly different prompts on the same day scored 43 to 45. These two questions have been the
+least stable:
 
 - "What was the total revenue from delivered orders in 2025? Revenue is quantity times unit price
   minus the discount.": it sometimes subtracts the discount as an amount,
@@ -217,12 +225,14 @@ cases are in [`backend/evals/cases.py`](backend/evals/cases.py).
 
 - **No authentication.** A workspace is identified only by a random ID stored in the browser.
   This is built for running locally, not for exposing to the internet.
-- **CSV only.** Excel support (one table per sheet) is planned.
+- **One table per Excel sheet.** Several tables side by side on one sheet are read as one.
+  Password-protected files can't be opened.
 - **One AI provider.** The provider interface is ready for others; OpenAI is planned.
-- **English data and questions.** Files must be UTF-8.
+- **English data and questions.** CSV files must be UTF-8.
 - **Small to medium data.** SQLite is plenty for files up to the upload limit; larger data
   would call for DuckDB or PostgreSQL.
-- **Model mistakes are possible.** The SQL is always shown so an answer can be checked.
+- **Model mistakes are possible.** The explanation can be wrong too; the SQL is always
+  there so an answer can be checked.
 
 ## License
 

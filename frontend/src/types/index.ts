@@ -41,6 +41,8 @@ export interface QueryResponse {
   rows: CellValue[][];
   row_count: number;
   truncated: boolean;
+  /** What the query does, in the AI's words. Missing in older chats. */
+  explanation?: string | null;
 }
 
 export type ErrorCode =

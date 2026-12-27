@@ -8,6 +8,7 @@ A soft timeout is enforced via SQLite's progress handler.
 """
 
 import sqlite3
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,6 +35,7 @@ class QueryResult:
     rows: list[list[Any]]
     row_count: int
     truncated: bool
+    explanation: str | None = None  # set by question_service: only the AI knows what it meant
 
 
 def run_query(db_path: Path, sql: str, *, max_rows: int, timeout_seconds: float) -> QueryResult:
@@ -44,6 +46,10 @@ def run_query(db_path: Path, sql: str, *, max_rows: int, timeout_seconds: float)
         conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, _MAX_VALUE_BYTES)
         # The guard already rejects ATTACH; this makes it impossible at the engine level too.
         conn.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
+        # By default SQLite reads an unknown column in double quotes as text, so SELECT "Nme"
+        # returns the word "Nme" for every row. As an error, it gets the query fixed instead.
+        if sys.version_info >= (3, 12):
+            conn.setconfig(sqlite3.SQLITE_DBCONFIG_DQS_DML, False)
         deadline = time.monotonic() + timeout_seconds
         conn.set_progress_handler(
             lambda: 1 if time.monotonic() > deadline else 0, _PROGRESS_HANDLER_INTERVAL

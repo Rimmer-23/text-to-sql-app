@@ -44,6 +44,12 @@ export const ChevronIcon = () => (
   </Icon>
 );
 
+export const ChartIcon = () => (
+  <Icon>
+    <path d="M3.5 13V8.5M8 13V3M12.5 13V6" />
+  </Icon>
+);
+
 export const DownloadIcon = () => (
   <Icon>
     <path d="M8 2.5v7.75M4.5 7 8 10.5 11.5 7M3 13.25h10" />

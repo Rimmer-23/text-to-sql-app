@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 import pytest
@@ -71,6 +72,15 @@ def test_unknown_column_raises_execution_error(db_path: Path) -> None:
     with pytest.raises(AppError) as exc_info:
         run_query(db_path, "SELECT nope FROM sales", max_rows=1000, timeout_seconds=5)
     assert exc_info.value.code == ErrorCode.SQL_EXECUTION_ERROR
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="needs Connection.setconfig")
+def test_unknown_quoted_column_is_an_error_not_text(db_path: Path) -> None:
+    _load_sales(db_path)
+    with pytest.raises(AppError) as exc_info:
+        run_query(db_path, 'SELECT "Town" FROM sales', max_rows=1000, timeout_seconds=5)
+    assert exc_info.value.code == ErrorCode.SQL_EXECUTION_ERROR
+    assert exc_info.value.fixable_sql
 
 
 def test_query_times_out(db_path: Path) -> None:

@@ -51,7 +51,7 @@ export function SqlPreview({ sql, initiallyOpen = false }: SqlPreviewProps) {
         {open && (
           <motion.div
             id={panelId}
-            className="sql"
+            className="answer-panel"
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}

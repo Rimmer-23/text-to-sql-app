@@ -838,6 +838,11 @@ button:disabled {
   min-width: 0;
 }
 
+.answer-explanation {
+  max-width: 38rem;
+  text-wrap: pretty;
+}
+
 .answer-status {
   color: var(--ink-muted);
   font-size: 0.875rem;
@@ -996,6 +1001,7 @@ button:disabled {
   animation-delay: calc(80ms + var(--i) * 35ms);
 }
 
+.turn[data-live] .answer-explanation,
 .turn[data-live] .single-value,
 .turn[data-live] .result-empty,
 .turn[data-live] .query-error {
@@ -1041,6 +1047,180 @@ button:disabled {
   font-size: 0.875rem;
 }
 
+/* --- chart ------------------------------------------------------------------------------- */
+
+.chart {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  padding: 1rem 0 0.5rem;
+}
+
+.chart-title,
+.chart-measure {
+  font-family: var(--font-data);
+  font-size: 0.8125rem;
+}
+
+.chart-title {
+  font-weight: 500;
+}
+
+.chart-measures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.chart-measure {
+  padding: 0.1875rem 0.625rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.5rem;
+  background: none;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.chart-measure:hover {
+  border-color: var(--ink);
+}
+
+.chart-measure[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+/* One grid for all rows, so labels and values take only the room the longest one needs. */
+.bars {
+  display: grid;
+  grid-template-columns: fit-content(38%) minmax(0, 1fr) auto;
+  font-family: var(--font-data);
+  font-size: 0.8125rem;
+}
+
+.bar-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  column-gap: 0.875rem;
+  min-height: 1.75rem;
+  border-radius: 0.25rem;
+  transition: opacity 150ms ease;
+}
+
+/* The bar under the pointer stands out because the others step back. */
+.bars:hover .bar-row:not(:hover) {
+  opacity: 0.4;
+}
+
+.bar-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar-track {
+  position: relative;
+  height: 1rem;
+}
+
+.bar {
+  position: absolute;
+  inset-block: 0;
+  border-radius: 0 4px 4px 0;
+  background: var(--ink);
+  transform-origin: left;
+}
+
+.bar[data-negative] {
+  border-radius: 4px 0 0 4px;
+  transform-origin: right;
+}
+
+.bar-zero {
+  position: absolute;
+  inset-block: -0.375rem;
+  width: 1px;
+  background: var(--rule-strong);
+}
+
+.bar-value {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.line-chart {
+  position: relative;
+  min-width: 0;
+}
+
+.line-chart svg {
+  display: block;
+  touch-action: pan-y;
+}
+
+.chart-grid,
+.chart-baseline,
+.chart-crosshair {
+  stroke: var(--rule);
+  shape-rendering: crispEdges;
+}
+
+.chart-baseline,
+.chart-crosshair {
+  stroke: var(--rule-strong);
+}
+
+.chart-tick {
+  fill: var(--ink-muted);
+  font-family: var(--font-data);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-line {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chart-dot {
+  fill: var(--ink);
+  stroke: var(--paper);
+  stroke-width: 2;
+}
+
+.chart-tooltip {
+  position: absolute;
+  top: 0;
+  display: flex;
+  gap: 0.625rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 0.5rem;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-family: var(--font-data);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.chart-tooltip[data-visible] {
+  opacity: 1;
+}
+
+.chart-tooltip strong {
+  font-weight: 500;
+}
+
 /* --- SQL --------------------------------------------------------------------------------- */
 
 .sql-toggle .icon {
@@ -1051,10 +1231,11 @@ button:disabled {
   transform: rotate(90deg);
 }
 
-/* Takes its own line below the actions, whatever comes after it in the row. */
-.sql {
+/* The SQL or the chart: on its own line below the actions, whatever comes after it in the row. */
+.answer-panel {
   flex-basis: 100%;
   order: 1;
+  scroll-margin-bottom: 2.5rem;
   min-width: 0;
   overflow: hidden;
 }

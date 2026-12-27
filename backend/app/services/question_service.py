@@ -5,9 +5,10 @@ it. Its second answer goes through exactly the same checks as the first.
 """
 
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
-from app.ai.base import AIProvider
+from app.ai.base import AIProvider, GeneratedQuery
 from app.ai.prompts import PastQuestion
 from app.errors import AppError
 from app.services import query_service
@@ -28,25 +29,26 @@ def answer_question(
     max_rows: int,
     timeout_seconds: float,
 ) -> QueryResult:
-    def run(sql: str) -> QueryResult:
+    def run(query: GeneratedQuery) -> QueryResult:
         try:
-            return query_service.run_query(
-                db_path, sql, max_rows=max_rows, timeout_seconds=timeout_seconds
+            result = query_service.run_query(
+                db_path, query.sql, max_rows=max_rows, timeout_seconds=timeout_seconds
             )
+            return replace(result, explanation=query.explanation)
         except AppError as exc:
-            exc.sql = sql  # show the user what the AI wrote when it is blocked or fails
+            exc.sql = query.sql  # show the user what the AI wrote when it is blocked or fails
             raise
 
-    sql = ai.generate_sql(schema, question, history)
+    query = ai.generate_sql(schema, question, history)
     try:
-        return run(sql)
+        return run(query)
     except AppError as failure:
         if not failure.fixable_sql:
             raise
         try:
-            fixed_sql = ai.fix_sql(schema, question, sql, failure.message, history)
+            fixed = ai.fix_sql(schema, question, query.sql, failure.message, history)
         except AppError as exc:
             if exc.status_code == _CANNOT_ANSWER_STATUS:
                 raise  # the model's reason says more than the SQL error
             raise failure from exc  # AI unavailable: the SQL error is what the user can act on
-    return run(fixed_sql)
+    return run(fixed)
