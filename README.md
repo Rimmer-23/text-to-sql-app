@@ -169,6 +169,8 @@ npm run lint && npm run format:check && npm run build
 ```
 
 Backend tests use a fake AI provider and ignore `.env`, so they never call a real model.
+GitHub Actions runs all of these checks on every pull request and push to `main`
+([`ci.yml`](.github/workflows/ci.yml)).
 
 ## Limitations
 
