@@ -13,6 +13,9 @@ venv/
 # Workspace databases
 backend/data/
 
+# Eval reports
+backend/evals/results/
+
 # Frontend
 node_modules/
 dist/

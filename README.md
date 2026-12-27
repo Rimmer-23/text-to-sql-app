@@ -147,6 +147,7 @@ backend/
     ai/           # provider interface, prompt, Gemini provider
     services/     # ingest, schema, sql_guard, query execution
     models/       # Pydantic request and response models
+  evals/          # accuracy check against the real model
   tests/
 frontend/
   src/
@@ -171,6 +172,31 @@ npm run lint && npm run format:check && npm run build
 Backend tests use a fake AI provider and ignore `.env`, so they never call a real model.
 GitHub Actions runs all of these checks on every pull request and push to `main`
 ([`ci.yml`](.github/workflows/ci.yml)).
+
+## Accuracy
+
+Tests can't tell whether the model understands a question, so a separate script asks it 40
+questions about the sample data and scores the answers:
+
+```bash
+# backend/, with an API key in .env
+python -m evals.run                   # about 3 minutes and 40 requests of your quota
+python -m evals.run --only wording    # one category
+```
+
+It compares query **results** with those of hand-written SQL, not the SQL text, because the same
+answer can be computed in many ways. The questions cover joins, missing values, dates, shares,
+rankings, typos and vague wording, plus questions the app must refuse and attempts to change data.
+
+`gemini-3.5-flash-lite` got 38 of 40 right (95%) on 2026-12-27. It missed:
+
+- "how many ordrs got canceled": it filtered on `Canceled`, but the data says `Cancelled`, so the
+  answer was 0.
+- "What is the median product price?": with an even number of products it took one of the two
+  middle prices instead of their average.
+
+Run it after changing the prompt or the model. Scores can shift by a question between runs. The
+cases are in [`backend/evals/cases.py`](backend/evals/cases.py).
 
 ## Limitations
 
