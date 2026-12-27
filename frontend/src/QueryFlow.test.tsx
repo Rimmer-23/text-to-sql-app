@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { apiError, mockFetch } from "./test/fetchMock";
@@ -158,10 +158,27 @@ describe("asking questions", () => {
     expect(screen.getByText(/Only the first 1,000 rows are shown/)).toBeVisible();
   });
 
+  it("downloads every row of the result as CSV, not just the visible page", async () => {
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:csv");
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockReturnValue();
+    const rows = Array.from({ length: 60 }, (_, i) => [`row ${i}`, i]);
+    await renderWithData(() => result({ rows }));
+    await ask("Everything");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Download CSV" }));
+
+    expect(click).toHaveBeenCalledOnce();
+    expect(click.mock.contexts[0]).toHaveAttribute("download", "query-result.csv");
+    const csv = await (createObjectURL.mock.calls[0]![0] as Blob).text();
+    expect(csv.trimEnd().split("\r\n")).toHaveLength(61); // header + all rows
+  });
+
   it("says when nothing matches", async () => {
     await renderWithData(() => result({ rows: [] }));
     await ask("Sales in Vienna");
     expect(await screen.findByText("No rows match this question.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Download CSV" })).not.toBeInTheDocument();
   });
 
   it("explains a failed query and shows the SQL that failed", async () => {

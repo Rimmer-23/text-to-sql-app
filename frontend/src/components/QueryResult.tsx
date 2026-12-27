@@ -1,4 +1,5 @@
 import type { ApiError } from "../api/client";
+import { downloadCsv } from "../csv";
 import { plural } from "../format";
 import type { QueryState } from "../hooks/useQuery";
 import { ResultTable } from "./ResultTable";
@@ -15,11 +16,22 @@ export function QueryResult({ state }: { state: Exclude<QueryState, { status: "i
         <h1 id="result-question" className="result-question">
           {state.question}
         </h1>
-        <p className="result-meta" aria-live="polite">
-          {state.status === "loading" && "Writing and running the query…"}
-          {state.status === "success" &&
-            resultSummary(state.result.row_count, state.result.truncated)}
-        </p>
+        <div className="result-actions">
+          <p className="result-meta" aria-live="polite">
+            {state.status === "loading" && "Writing and running the query…"}
+            {state.status === "success" &&
+              resultSummary(state.result.row_count, state.result.truncated)}
+          </p>
+          {state.status === "success" && state.result.row_count > 0 && (
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => downloadCsv("query-result.csv", state.result)}
+            >
+              Download CSV
+            </button>
+          )}
+        </div>
       </header>
 
       {state.status === "error" && (

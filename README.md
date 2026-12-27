@@ -8,6 +8,7 @@ SQLite runs it read-only, and the answer comes back as a table.
 - **Upload several CSV files at once.** Each file becomes a table, so questions can join them.
 - **Ask in plain English**, for example "Which 3 cities' customers spent the most on delivered orders?"
 - **See the answer and the SQL behind it.** The query is one click away, for trust and debugging.
+- **Take the answer with you.** Download any result as CSV.
 - **Get a clear reason when something fails:** the data can't answer the question, the generated
   query was blocked or broke, the AI service is overloaded.
 
