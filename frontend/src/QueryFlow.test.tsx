@@ -1,14 +1,14 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { apiError, mockFetch } from "./test/fetchMock";
 import type { MockCall } from "./test/fetchMock";
-import type { QueryResponse, TableSchema } from "./types";
+import type { ChatMessage, QueryResponse, TableSchema } from "./types";
 
 const WORKSPACE = "22222222-2222-2222-2222-222222222222";
-const QUERY = `POST /workspaces/${WORKSPACE}/query`;
+const ASK = `POST /workspaces/${WORKSPACE}/chats/*/messages`;
 
 const SALES: TableSchema = {
   name: "sales",
@@ -20,7 +20,7 @@ const SALES: TableSchema = {
   sample_rows: [["Prague", 100.5]],
 };
 
-function result(overrides: Partial<QueryResponse> = {}) {
+function result(overrides: Partial<QueryResponse> = {}): { status: number; body: ChatMessage } {
   const rows = overrides.rows ?? [
     ["Brno", 310],
     ["Prague", 180.5],
@@ -28,12 +28,18 @@ function result(overrides: Partial<QueryResponse> = {}) {
   return {
     status: 200,
     body: {
-      sql: "SELECT\n  city,\n  SUM(amount) AS total\nFROM sales\nGROUP BY\n  city\nLIMIT 1000",
-      columns: ["city", "total"],
-      rows,
-      row_count: rows.length,
-      truncated: false,
-      ...overrides,
+      id: 1,
+      question: "",
+      created_at: "2026-01-01T10:00:00.000+00:00",
+      error: null,
+      result: {
+        sql: "SELECT\n  city,\n  SUM(amount) AS total\nFROM sales\nGROUP BY\n  city\nLIMIT 1000",
+        columns: ["city", "total"],
+        rows,
+        row_count: rows.length,
+        truncated: false,
+        ...overrides,
+      },
     },
   };
 }
@@ -47,10 +53,11 @@ async function renderWithData(onQuery: (call: MockCall) => { status: number; bod
       status: 200,
       body: { workspace_id: WORKSPACE, tables: [SALES] },
     }),
-    [QUERY]: onQuery,
+    [`GET /workspaces/${WORKSPACE}/chats`]: () => ({ status: 200, body: { chats: [] } }),
+    [ASK]: onQuery,
   });
   render(<App />);
-  await screen.findByRole("heading", { name: "sales" });
+  await waitFor(() => expect(questionBox()).toBeEnabled());
   return calls;
 }
 
@@ -63,19 +70,15 @@ async function ask(question: string) {
 }
 
 describe("asking questions", () => {
-  it("is disabled until there is data", () => {
+  it("is not possible until there is data", () => {
     mockFetch({});
     render(<App />);
-    expect(questionBox()).toBeDisabled();
-    expect(questionBox()).toHaveAttribute(
-      "placeholder",
-      "Upload a CSV file to ask questions about it",
-    );
+    expect(screen.queryByRole("textbox", { name: "Question" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose files" })).toBeVisible();
   });
 
   it("shows the answer as a table, with the SQL collapsed", async () => {
     const calls = await renderWithData(() => result());
-    expect(questionBox()).toHaveAttribute("placeholder", "Ask a question about sales");
 
     await ask("  Total amount by city  ");
 
@@ -90,13 +93,11 @@ describe("asking questions", () => {
         .map((row) => row.textContent),
     ).toEqual(["citytotal", "Brno310.0", "Prague180.5"]); // decimals padded per column
 
-    const sql = screen.getByText(/GROUP BY/);
-    expect(sql).not.toBeVisible();
-    await userEvent.click(screen.getByText("SQL query"));
-    expect(sql).toBeVisible();
+    expect(screen.queryByText(/GROUP BY/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "SQL query" }));
+    expect(screen.getByText(/GROUP BY/)).toBeVisible();
 
-    // The question stays in the box so it can be refined.
-    expect(questionBox()).toHaveValue("  Total amount by city  ");
+    expect(questionBox()).toHaveValue(""); // ready for a follow-up
   });
 
   it("asks with Enter and adds a line with Shift+Enter", async () => {
@@ -108,15 +109,22 @@ describe("asking questions", () => {
     expect(await screen.findByRole("heading", { name: /first line\s+second/ })).toBeVisible();
   });
 
-  it("goes back to the table preview when a table is picked", async () => {
-    await renderWithData(() => result());
-    await ask("Total amount by city");
-    await screen.findByRole("table", { name: "Query result" });
-    expect(screen.getByRole("button", { name: /^sales/ })).not.toHaveAttribute("aria-current");
+  it("shows a single value as a plain answer", async () => {
+    await renderWithData(() => result({ columns: ["order_count"], rows: [[104]] }));
+    await ask("How many orders?");
 
-    await userEvent.click(screen.getByRole("button", { name: /^sales/ }));
-    expect(screen.getByRole("heading", { name: "sales" })).toBeVisible();
-    expect(screen.getByRole("button", { name: /^sales/ })).toHaveAttribute("aria-current", "true");
+    expect(await screen.findByText("104")).toBeVisible();
+    expect(screen.getByText("order_count")).toBeVisible();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("asks a suggested question", async () => {
+    const calls = await renderWithData(() => result());
+    await userEvent.click(screen.getByRole("button", { name: "How many rows are in sales?" }));
+
+    await screen.findByRole("table", { name: "Query result" });
+    expect(questionOf(calls.at(-1)!)).toBe("How many rows are in sales?");
+    expect(screen.queryByRole("list", { name: "Suggested questions" })).not.toBeInTheDocument();
   });
 
   it("pages through long results 50 rows at a time", async () => {
@@ -137,7 +145,7 @@ describe("asking questions", () => {
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
   });
 
-  it("starts a new answer on its first page", async () => {
+  it("keeps earlier answers when a new one starts on its first page", async () => {
     const rows = Array.from({ length: 60 }, (_, i) => [`row ${i}`, i]);
     await renderWithData(() => result({ rows }));
     await ask("first");
@@ -146,7 +154,8 @@ describe("asking questions", () => {
 
     await ask("second");
     expect(await screen.findByRole("heading", { name: "second" })).toBeVisible();
-    expect(screen.getByText("Rows 1–50 of 60")).toBeVisible();
+    expect(await screen.findByText("Rows 1–50 of 60")).toBeVisible();
+    expect(screen.getByText("Rows 51–60 of 60")).toBeVisible();
   });
 
   it("says when the result was cut off", async () => {
@@ -208,6 +217,23 @@ describe("asking questions", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("This question can't be answered from your data");
     expect(alert).toHaveTextContent("The data has no weather information");
+    expect(screen.queryByRole("button", { name: "Ask again" })).not.toBeInTheDocument();
+  });
+
+  it("asks a failed question again", async () => {
+    let attempts = 0;
+    const calls = await renderWithData(() =>
+      ++attempts === 1 ? apiError("AI_ERROR", "overloaded", 502)() : result(),
+    );
+    await ask("Total amount by city");
+    await userEvent.click(await screen.findByRole("button", { name: "Ask again" }));
+
+    expect(await screen.findByRole("table", { name: "Query result" })).toBeVisible();
+    expect(calls.filter((call) => call.method === "POST").map(questionOf)).toEqual([
+      "Total amount by city",
+      "Total amount by city",
+    ]);
+    expect(screen.queryByRole("button", { name: "Ask again" })).not.toBeInTheDocument();
   });
 
   it("explains an AI setup problem", async () => {

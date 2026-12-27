@@ -1,91 +1,176 @@
-import { useState } from "react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { useCallback, useRef, useState } from "react";
 
-import { FileUpload } from "./components/FileUpload";
-import { QueryInput } from "./components/QueryInput";
-import { QueryResult } from "./components/QueryResult";
-import { TableList } from "./components/TableList";
-import { TablePreview } from "./components/TablePreview";
-import { useQuery } from "./hooks/useQuery";
+import { Composer } from "./components/Composer";
+import { DropOverlay } from "./components/DropOverlay";
+import { Dropzone } from "./components/Dropzone";
+import { Greeting } from "./components/Greeting";
+import { Mark } from "./components/Mark";
+import { Sidebar } from "./components/Sidebar";
+import { Suggestions } from "./components/Suggestions";
+import { TableDialog } from "./components/TableDialog";
+import { Thread } from "./components/Thread";
+import { UploadNotice } from "./components/UploadNotice";
+import { MenuIcon, PlusIcon } from "./components/icons";
+import { useChats } from "./hooks/useChats";
+import { useFileUpload } from "./hooks/useFileUpload";
 import { useWorkspace } from "./hooks/useWorkspace";
+import { SPRING } from "./motion";
+import { suggestQuestions } from "./suggestions";
 
 export function App() {
   const workspace = useWorkspace();
-  const query = useQuery(workspace.workspaceId, workspace.forget);
-  const [selectedName, setSelectedName] = useState<string | null>(null);
-  // The main area shows either the latest question's result or a table preview.
-  const [view, setView] = useState<"result" | "preview">("preview");
+  const chats = useChats(workspace.workspaceId, workspace.forget);
+  const upload = useFileUpload(workspace.upload);
+  const { add: addFiles } = upload;
+  const [previewName, setPreviewName] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const questionInput = useRef<HTMLTextAreaElement>(null);
 
-  // Falls back to the first table when nothing is selected or the selection was removed.
-  const selected =
-    workspace.tables.find((table) => table.name === selectedName) ?? workspace.tables[0] ?? null;
-  const showResult = view === "result" && query.state.status !== "idle";
+  const { tables } = workspace;
+  const loading = workspace.loading || chats.loading;
+  const loadError = workspace.loadError ?? chats.loadError;
+  // A new chat centers the question box; it glides down once there is something to show.
+  const isNewChat = !loading && !loadError && chats.turns.length === 0;
+  const needsData = isNewChat && tables.length === 0;
 
-  async function handleUpload(files: File[]) {
-    const created = await workspace.upload(files);
-    if (created[0]) {
-      setSelectedName(created[0]);
-      setView("preview");
-    }
-  }
+  const chooseFiles = useCallback(() => fileInput.current?.click(), []);
+  const closePreview = useCallback(() => setPreviewName(null), []);
 
-  function handleSelect(name: string) {
-    setSelectedName(name);
-    setView("preview");
-  }
-
-  function handleAsk(question: string) {
-    setView("result");
-    void query.ask(question);
+  function openChat(id: string | null) {
+    chats.open(id);
+    setSidebarOpen(false);
+    // Not on touch screens, where it would bring up the keyboard over the chat.
+    if (window.matchMedia?.("(pointer: fine)").matches) questionInput.current?.focus();
   }
 
   return (
-    <div className="app">
-      <header className="app-header">
-        <span className="wordmark">Text-to-SQL</span>
-      </header>
-
-      <aside className="sidebar" aria-labelledby="sidebar-title">
-        <h2 id="sidebar-title" className="sidebar-title">
-          Your data
-        </h2>
-        <FileUpload onUpload={handleUpload} />
-        {workspace.loadError && (
-          <p className="error" role="alert">
-            {workspace.loadError}
-          </p>
-        )}
-        <TableList
-          tables={workspace.tables}
-          selected={showResult ? null : (selected?.name ?? null)}
-          onSelect={handleSelect}
-          onRemove={workspace.removeTable}
+    <MotionConfig reducedMotion="user">
+      <div className="app">
+        <Sidebar
+          open={sidebarOpen}
+          chats={chats.chats}
+          chatsError={chats.listError}
+          activeChatId={chats.activeId}
+          tables={tables}
+          onNewChat={() => openChat(null)}
+          onOpenChat={openChat}
+          onDeleteChat={chats.remove}
+          onAddFiles={chooseFiles}
+          onOpenTable={setPreviewName}
+          onRemoveTable={workspace.removeTable}
         />
-      </aside>
+        <div className="scrim" onClick={() => setSidebarOpen(false)} />
 
-      <main className="main">
-        <QueryInput
-          tableNames={workspace.tables.map((table) => table.name)}
-          busy={query.state.status === "loading"}
-          onAsk={handleAsk}
-        />
+        <main className="chat" data-new={isNewChat || undefined}>
+          <header className="chat-bar">
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Chats and data"
+              aria-expanded={sidebarOpen}
+              aria-controls="sidebar"
+              onClick={() => setSidebarOpen(!sidebarOpen)}
+            >
+              <MenuIcon />
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Start a new chat"
+              onClick={() => openChat(null)}
+            >
+              <PlusIcon />
+            </button>
+          </header>
 
-        {workspace.loading ? (
-          <p className="muted" aria-live="polite">
-            Loading your data…
-          </p>
-        ) : showResult && query.state.status !== "idle" ? (
-          <QueryResult state={query.state} />
-        ) : selected ? (
-          <TablePreview table={selected} />
-        ) : (
-          <div className="empty-state">
-            <h1 className="empty-state-title">Upload a CSV file to get started</h1>
-            <p className="empty-state-text">
-              Each file becomes a table. Then ask questions about your tables in plain English.
+          {loading ? (
+            <p className="chat-loading" aria-live="polite">
+              <Mark state="thinking" />
+              {workspace.loading ? "Loading your data…" : "Opening the chat…"}
             </p>
-          </div>
-        )}
-      </main>
-    </div>
+          ) : loadError ? (
+            <div className="load-error" role="alert">
+              <p className="load-error-title">Your data didn't load</p>
+              <p>{loadError}</p>
+              <button type="button" className="button" onClick={() => window.location.reload()}>
+                Try again
+              </button>
+            </div>
+          ) : (
+            <AnimatePresence mode="popLayout">
+              {isNewChat ? (
+                <Greeting
+                  key={needsData ? "upload" : "ask"}
+                  title={
+                    needsData ? "Upload a CSV file to get started" : "What do you want to know?"
+                  }
+                  text={
+                    needsData
+                      ? "Each file becomes a table. Then ask about your tables in plain English."
+                      : undefined
+                  }
+                />
+              ) : (
+                <Thread key={chats.activeId} turns={chats.turns} onAsk={chats.ask} />
+              )}
+            </AnimatePresence>
+          )}
+
+          <motion.div
+            className="dock"
+            layout="position"
+            layoutDependency={isNewChat}
+            transition={SPRING}
+          >
+            <UploadNotice state={upload.state} />
+            {needsData ? (
+              <Dropzone busy={upload.state.status === "uploading"} onChoose={chooseFiles} />
+            ) : (
+              <Composer
+                inputRef={questionInput}
+                placeholder={
+                  tables.length === 0
+                    ? "Add a CSV file to ask questions"
+                    : isNewChat
+                      ? "Ask about your data"
+                      : "Ask a follow-up question"
+                }
+                disabled={tables.length === 0}
+                busy={loading || chats.turns.at(-1)?.status === "pending"}
+                onAsk={(question) => void chats.ask(question)}
+                onAddFiles={chooseFiles}
+              />
+            )}
+            {isNewChat && !needsData && (
+              <Suggestions
+                questions={suggestQuestions(tables)}
+                onAsk={(question) => void chats.ask(question)}
+              />
+            )}
+          </motion.div>
+        </main>
+
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".csv,text/csv"
+          multiple
+          hidden
+          data-testid="file-input"
+          onChange={(event) => {
+            // Copied by `addFiles` before the input is reset, which allows the same file again.
+            void addFiles(event.target.files);
+            event.target.value = "";
+          }}
+        />
+        <TableDialog
+          table={tables.find((table) => table.name === previewName) ?? null}
+          onClose={closePreview}
+        />
+        <DropOverlay onDrop={addFiles} />
+      </div>
+    </MotionConfig>
   );
 }

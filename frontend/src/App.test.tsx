@@ -1,6 +1,6 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { apiError, mockFetch } from "./test/fetchMock";
@@ -34,6 +34,12 @@ const schema = (tables: TableSchema[]) => () => ({
   body: { workspace_id: WORKSPACE, tables },
 });
 
+const noChats = {
+  [`GET /workspaces/${WORKSPACE}/chats`]: () => ({ status: 200, body: { chats: [] } }),
+};
+
+const tableButton = (name: string) => screen.findByRole("button", { name: new RegExp(`^${name}`) });
+
 describe("App", () => {
   it("invites an upload when there is no workspace yet", () => {
     mockFetch({});
@@ -41,8 +47,9 @@ describe("App", () => {
     expect(screen.getByRole("heading", { name: "Upload a CSV file to get started" })).toBeVisible();
   });
 
-  it("creates a workspace on first upload, remembers it and previews the new table", async () => {
+  it("creates a workspace on first upload, remembers it and previews the table on request", async () => {
     const calls = mockFetch({
+      ...noChats,
       "POST /workspaces": () => ({ status: 201, body: { workspace_id: WORKSPACE } }),
       [`POST /workspaces/${WORKSPACE}/files`]: () => ({
         status: 200,
@@ -54,34 +61,43 @@ describe("App", () => {
 
     await userEvent.upload(screen.getByTestId("file-input"), new File(["x"], "sales.csv"));
 
-    expect(await screen.findByRole("heading", { name: "sales" })).toBeVisible();
+    expect(await screen.findByText("Added sales")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "What do you want to know?" })).toBeVisible();
     expect(localStorage.getItem("textToSql.workspaceId")).toBe(WORKSPACE);
-    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+    const requests = calls.map((call) => `${call.method} ${call.path}`);
+    expect(requests.filter((request) => !request.endsWith("/chats"))).toEqual([
       "POST /workspaces",
       `POST /workspaces/${WORKSPACE}/files`,
       `GET /workspaces/${WORKSPACE}/schema`,
     ]);
 
+    await userEvent.click(await tableButton("sales"));
+    expect(screen.getByRole("dialog", { name: "sales" })).toBeVisible();
     const table = screen.getByRole("table");
     expect(within(table).getByRole("columnheader", { name: /Amount \(\$\)/ })).toBeVisible();
     expect(within(table).getAllByRole("row")).toHaveLength(4); // header + 3 sample rows
     expect(screen.getByText("Showing the first 3 rows of 120.")).toBeVisible();
   });
 
-  it("restores the stored workspace and switches between tables", async () => {
+  it("restores the stored workspace and previews its tables", async () => {
     localStorage.setItem("textToSql.workspaceId", WORKSPACE);
-    mockFetch({ [`GET /workspaces/${WORKSPACE}/schema`]: schema([CUSTOMERS, SALES]) });
+    mockFetch({ ...noChats, [`GET /workspaces/${WORKSPACE}/schema`]: schema([CUSTOMERS, SALES]) });
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "customers" })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: /^sales/ }));
-    expect(screen.getByRole("heading", { name: "sales" })).toBeVisible();
+    await userEvent.click(await tableButton("customers"));
+    expect(screen.getByRole("dialog", { name: "customers" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await userEvent.click(await tableButton("sales"));
+    expect(screen.getByRole("dialog", { name: "sales" })).toBeVisible();
   });
 
   it("forgets a workspace the server no longer has", async () => {
     localStorage.setItem("textToSql.workspaceId", WORKSPACE);
     mockFetch({
       [`GET /workspaces/${WORKSPACE}/schema`]: apiError("WORKSPACE_NOT_FOUND", "gone", 404),
+      [`GET /workspaces/${WORKSPACE}/chats`]: apiError("WORKSPACE_NOT_FOUND", "gone", 404),
     });
     render(<App />);
 
@@ -95,6 +111,7 @@ describe("App", () => {
   it("shows the backend's message when an upload is rejected", async () => {
     localStorage.setItem("textToSql.workspaceId", WORKSPACE);
     mockFetch({
+      ...noChats,
       [`GET /workspaces/${WORKSPACE}/schema`]: schema([]),
       [`POST /workspaces/${WORKSPACE}/files`]: apiError(
         "INVALID_FILE",
@@ -115,20 +132,64 @@ describe("App", () => {
   it("removes a table only after confirmation", async () => {
     localStorage.setItem("textToSql.workspaceId", WORKSPACE);
     const calls = mockFetch({
+      ...noChats,
       [`GET /workspaces/${WORKSPACE}/schema`]: schema([SALES, CUSTOMERS]),
       [`DELETE /workspaces/${WORKSPACE}/tables/sales`]: () => ({ status: 204 }),
     });
     render(<App />);
-    await screen.findByRole("heading", { name: "sales" });
 
-    await userEvent.click(screen.getByRole("button", { name: "Remove sales" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Remove sales" }));
     await userEvent.click(screen.getByRole("button", { name: "Keep" }));
     expect(calls.some((call) => call.method === "DELETE")).toBe(false);
 
     await userEvent.click(screen.getByRole("button", { name: "Remove sales" }));
     await userEvent.click(screen.getByRole("button", { name: "Remove" }));
 
-    expect(await screen.findByRole("heading", { name: "customers" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: /^sales/ })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /^sales/ })).not.toBeInTheDocument(),
+    );
+    expect(await tableButton("customers")).toBeVisible();
+  });
+
+  it("explains when the server can't be reached instead of asking for an upload", async () => {
+    localStorage.setItem("textToSql.workspaceId", WORKSPACE);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    render(<App />);
+
+    expect(await screen.findByText("Your data didn't load")).toBeVisible();
+    expect(screen.queryByText("Upload a CSV file to get started")).not.toBeInTheDocument();
+  });
+
+  it("accepts files dropped anywhere", async () => {
+    mockFetch({
+      ...noChats,
+      "POST /workspaces": () => ({ status: 201, body: { workspace_id: WORKSPACE } }),
+      [`POST /workspaces/${WORKSPACE}/files`]: () => ({
+        status: 200,
+        body: { tables: [{ ...SALES, source_file: "sales.csv" }] },
+      }),
+      [`GET /workspaces/${WORKSPACE}/schema`]: schema([SALES]),
+    });
+    render(<App />);
+    const dataTransfer = { types: ["Files"], files: [new File(["x"], "sales.csv")] };
+
+    fireEvent.dragOver(document.body, { dataTransfer });
+    expect(await screen.findByText("Drop to add as tables")).toBeVisible();
+    fireEvent.drop(document.body, { dataTransfer });
+
+    expect(await screen.findByText("Added sales")).toBeVisible();
+    await waitFor(() =>
+      expect(screen.queryByText("Drop to add as tables")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("switches the theme and remembers it", async () => {
+    mockFetch({});
+    render(<App />);
+    await userEvent.click(screen.getByRole("button", { name: "Switch to dark theme" }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(localStorage.getItem("textToSql.theme")).toBe("dark");
+    await userEvent.click(screen.getByRole("button", { name: "Switch to light theme" }));
+    expect(document.documentElement.dataset.theme).toBe("light");
   });
 });

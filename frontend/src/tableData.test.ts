@@ -25,10 +25,19 @@ describe("columnFormats", () => {
     ]);
   });
 
-  it("caps float noise", () => {
-    const [format] = columnFormats([[0.1 + 0.2], [1]], 1);
-    expect(format!.decimals).toBe(6);
-    expect(formatCell(1, format)).toBe("1.000000");
+  it("ignores float noise when counting decimals", () => {
+    const rows = [[30700.350000000002], [829.185], [0.1 + 0.2]];
+    const [format] = columnFormats(rows, 1);
+    expect(rows.map(([value]) => formatCell(value!, format))).toEqual([
+      "30700.350",
+      "829.185",
+      "0.300",
+    ]);
+  });
+
+  it("caps long fractions", () => {
+    const [format] = columnFormats([[1 / 3], [1]], 1);
+    expect(formatCell(1 / 3, format)).toBe("0.333333");
   });
 
   it("leaves integers and text alone", () => {

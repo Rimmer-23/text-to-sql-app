@@ -7,7 +7,7 @@ import { DataTable } from "./DataTable";
 
 export const PAGE_SIZE = 50;
 
-/** Query result with client-side pagination. Remount (via `key`) for each new result. */
+/** Query result with client-side pagination. */
 export function ResultTable({ result }: { result: QueryResponse }) {
   const [page, setPage] = useState(0);
 
@@ -33,7 +33,7 @@ export function ResultTable({ result }: { result: QueryResponse }) {
         <nav className="pager" aria-label="Result pages">
           <button
             type="button"
-            className="link-button"
+            className="small-button quiet"
             disabled={page === 0}
             onClick={() => setPage(page - 1)}
           >
@@ -46,7 +46,7 @@ export function ResultTable({ result }: { result: QueryResponse }) {
           </span>
           <button
             type="button"
-            className="link-button"
+            className="small-button quiet"
             disabled={page === pageCount - 1}
             onClick={() => setPage(page + 1)}
           >

@@ -21,7 +21,7 @@ export function columnFormats(rows: CellValue[][], columnCount: number): ColumnF
       sawNumber = true;
       decimals = Math.max(decimals, fractionDigits(value));
     }
-    return { numeric: sawNumber, decimals: Math.min(decimals, MAX_DECIMALS) };
+    return { numeric: sawNumber, decimals };
   });
 }
 
@@ -34,7 +34,8 @@ export function formatCell(value: CellValue, format: ColumnFormat | undefined): 
 }
 
 function fractionDigits(value: number): number {
-  const text = String(value);
+  // Rounded first: 30700.350000000002 has two digits worth showing, not six.
+  const text = String(Number(value.toFixed(MAX_DECIMALS)));
   if (text.includes("e")) return 0;
   const dot = text.indexOf(".");
   return dot === -1 ? 0 : text.length - dot - 1;

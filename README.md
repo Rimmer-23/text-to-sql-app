@@ -3,10 +3,12 @@
 Ask questions about your CSV files in plain English. An LLM writes the SQL, a guard checks it,
 SQLite runs it read-only, and the answer comes back as a table.
 
-![Asking for revenue by product category: the app joins orders and products and returns five rows](docs/screenshot.png)
+![A chat about revenue by product category, narrowed down to 2025 with a follow-up question](docs/screenshot.png)
 
 - **Upload several CSV files at once.** Each file becomes a table, so questions can join them.
 - **Ask in plain English**, for example "Which 3 cities' customers spent the most on delivered orders?"
+- **Ask follow-ups.** "Only for 2025" or "sort it by name" refine the previous answer.
+- **Come back later.** Chats are saved; reopen any of them with all its answers.
 - **See the answer and the SQL behind it.** The query is one click away, for trust and debugging.
 - **Take the answer with you.** Download any result as CSV.
 - **Get a clear reason when something fails:** the data can't answer the question, the generated
@@ -19,13 +21,16 @@ Question → Gemini writes SQL → `sql_guard` checks it → SQLite runs it read
 1. On upload, each CSV is parsed with pandas (delimiter and types detected, column names
    normalized to `snake_case`) and stored as a table in the workspace's own SQLite file.
 2. For a question, the backend sends the model the **schema only**: table and column names, types,
-   the original column headers and three sample rows per table. The model never sees the full
-   data, and query results never go back to it.
+   the original column headers, three sample rows per table, and the list of values in text columns
+   with at most 20 repeating ones (a status, a category). The model never sees the full data, and
+   query results never go back to it. In a chat it also gets the last five answered questions with
+   their SQL, so it can understand a follow-up.
 3. The SQL that comes back is treated as untrusted input (see below), executed, and returned with
    its column names so any result renders in the same generic table.
 4. If the query turns out broken (a syntax error, an unknown column), the model gets the query and
    the error message back and has one chance to fix it. The new query passes the same checks.
    Blocked queries are never sent back.
+5. Questions, answers and errors are saved to the chat, in a separate `chats.db` next to the data.
 
 ## Safety: the SQL comes from a model
 
@@ -36,6 +41,7 @@ in independent layers:
 |---|---|
 | Parse with sqlglot | Exactly one statement, and it must be a query (`SELECT`, `WITH`, `UNION`). `INSERT`, `UPDATE`, `DELETE`, `DROP`, `CREATE`, `ALTER`, `ATTACH`, `PRAGMA` and the rest are rejected, also when nested or appended after a `;`. |
 | Hidden tables | Internal tables (`_columns_meta`, `sqlite_master`) and `pragma_*` table functions can't be queried, so the schema behind the app stays private. |
+| Separate chat file | Chats are in their own SQLite file, which the connection for generated SQL never opens. |
 | Read-only connection | Queries run on `mode=ro` with attached databases disabled, so even a guard bug can't write. |
 | Row limit | Every query gets a `LIMIT` (1,000 rows by default); the app fetches one extra row to tell the user when the result was cut off. |
 | Timeout | A SQLite progress handler stops long-running queries (5 s by default). |
@@ -50,7 +56,7 @@ service tables in subqueries, `LIMIT -1`, oversized values and runaway recursive
 |---|---|
 | Backend | Python 3.11+, FastAPI, Pydantic v2, pandas, sqlglot, SQLite |
 | AI | Google Gemini via the `google-genai` SDK, behind a small provider interface |
-| Frontend | React 19, TypeScript, Vite |
+| Frontend | React 19, TypeScript, Vite, Motion |
 | Quality | pytest, ruff, black; Vitest, Testing Library, ESLint, Prettier |
 
 ## Getting started
@@ -132,10 +138,17 @@ All settings come from `backend/.env` (see [`.env.example`](backend/.env.example
 | `POST` | `/api/workspaces/{id}/files` | Upload one or more CSV files (multipart, field `files`) |
 | `GET` | `/api/workspaces/{id}/schema` | Tables with columns, types, row counts and sample rows |
 | `DELETE` | `/api/workspaces/{id}/tables/{table}` | Remove a table |
-| `POST` | `/api/workspaces/{id}/query` | `{ question }` → `{ sql, columns, rows, row_count, truncated }` |
+| `GET` | `/api/workspaces/{id}/chats` | Chats, most recent first: `{ chats: [{ id, title, updated_at }] }` |
+| `GET` | `/api/workspaces/{id}/chats/{chat}` | One chat with its `messages` |
+| `POST` | `/api/workspaces/{id}/chats/{chat}/messages` | `{ question }` → `{ id, question, created_at, result, error }`. The client picks the chat's UUID; its first message creates the chat. |
+| `DELETE` | `/api/workspaces/{id}/chats/{chat}` | Delete a chat |
+| `POST` | `/api/workspaces/{id}/query` | One question without a chat: `{ question }` → `{ sql, columns, rows, row_count, truncated }` |
+
+A message's `result` has the same shape as the answer of `/query`.
 
 Errors share one format: `{ "error": { "code": "...", "message": "..." } }`, with codes such as
-`INVALID_FILE`, `SQL_NOT_ALLOWED`, `SQL_EXECUTION_ERROR`, `AI_ERROR` and `WORKSPACE_NOT_FOUND`.
+`INVALID_FILE`, `SQL_NOT_ALLOWED`, `SQL_EXECUTION_ERROR`, `AI_ERROR`,
+`WORKSPACE_NOT_FOUND` and `CHAT_NOT_FOUND`.
 When the generated SQL was blocked or failed, the error also carries that `sql`.
 
 ## Project structure
@@ -145,15 +158,15 @@ backend/
   app/
     api/          # thin FastAPI routers
     ai/           # provider interface, prompt, Gemini provider
-    services/     # ingest, schema, sql_guard, query execution
+    services/     # ingest, schema, sql_guard, query execution, chats
     models/       # Pydantic request and response models
   evals/          # accuracy check against the real model
   tests/
 frontend/
   src/
     api/          # typed API client
-    hooks/        # workspace and question state
-    components/   # upload, table list, question box, results, SQL preview
+    hooks/        # workspace, chats and upload state
+    components/   # sidebar, chat, question box, results, SQL preview
 sample-data/      # demo CSV files with questions and expected answers
 ```
 
@@ -175,25 +188,27 @@ GitHub Actions runs all of these checks on every pull request and push to `main`
 
 ## Accuracy
 
-Tests can't tell whether the model understands a question, so a separate script asks it 40
+Tests can't tell whether the model understands a question, so a separate script asks it 45
 questions about the sample data and scores the answers:
 
 ```bash
 # backend/, with an API key in .env
-python -m evals.run                   # about 3 minutes and 40 requests of your quota
+python -m evals.run                   # about 4 minutes and 45 requests of your quota
 python -m evals.run --only wording    # one category
 ```
 
 It compares query **results** with those of hand-written SQL, not the SQL text, because the same
 answer can be computed in many ways. The questions cover joins, missing values, dates, shares,
-rankings, typos and vague wording, plus questions the app must refuse and attempts to change data.
+rankings, typos, vague wording and follow-ups in a chat, plus questions the app must refuse and attempts to change data.
 
-`gemini-3.5-flash-lite` got 38 of 40 right (95%) on 2026-12-27. It missed:
+`gemini-3.5-flash-lite` got all 45 right on 2026-12-27. Don't expect 100% every time: two
+questions are unstable, and the model gets them wrong in some runs.
 
-- "how many ordrs got canceled": it filtered on `Canceled`, but the data says `Cancelled`, so the
-  answer was 0.
-- "What is the median product price?": with an even number of products it took one of the two
-  middle prices instead of their average.
+- "What was the total revenue from delivered orders in 2025? Revenue is quantity times unit price
+  minus the discount.": it sometimes subtracts the discount as an amount,
+  although the column is a percentage.
+- "How many customers have ordered both a grinder and coffee beans?": it sometimes
+  returns a row with 1 for each such customer instead of one total.
 
 Run it after changing the prompt or the model. Scores can shift by a question between runs. The
 cases are in [`backend/evals/cases.py`](backend/evals/cases.py).

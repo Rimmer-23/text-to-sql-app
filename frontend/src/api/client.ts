@@ -1,7 +1,9 @@
 import type {
+  ChatDetail,
+  ChatList,
+  ChatMessage,
   ErrorCode,
   ErrorResponse,
-  QueryResponse,
   SchemaResponse,
   UploadResponse,
   WorkspaceCreated,
@@ -60,6 +62,8 @@ async function toApiError(response: Response): Promise<ApiError> {
 }
 
 const workspacePath = (workspaceId: string) => `/workspaces/${encodeURIComponent(workspaceId)}`;
+const chatPath = (workspaceId: string, chatId: string) =>
+  `${workspacePath(workspaceId)}/chats/${encodeURIComponent(chatId)}`;
 
 export const api = {
   createWorkspace: () => request<WorkspaceCreated>("/workspaces", { method: "POST" }),
@@ -83,8 +87,17 @@ export const api = {
       method: "DELETE",
     }),
 
-  query: (workspaceId: string, question: string) =>
-    request<QueryResponse>(`${workspacePath(workspaceId)}/query`, {
+  listChats: (workspaceId: string) => request<ChatList>(`${workspacePath(workspaceId)}/chats`),
+
+  getChat: (workspaceId: string, chatId: string) =>
+    request<ChatDetail>(chatPath(workspaceId, chatId)),
+
+  deleteChat: (workspaceId: string, chatId: string) =>
+    request<void>(chatPath(workspaceId, chatId), { method: "DELETE" }),
+
+  /** The first question under a new `chatId` creates that chat. */
+  askInChat: (workspaceId: string, chatId: string, question: string) =>
+    request<ChatMessage>(`${chatPath(workspaceId, chatId)}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question }),

@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 import { columnFormats, formatCell } from "../tableData";
 import type { ColumnFormat } from "../tableData";
 import type { CellValue } from "../types";
@@ -16,10 +18,12 @@ interface DataTableProps {
   formats?: ColumnFormat[];
 }
 
+// Rows of a new answer appear one after another, but nobody waits for more than these.
+const MAX_STAGGERED_ROWS = 14;
+
 /**
- * Rows in alternating bands, like green-bar printout paper. Numbers align right with the same
- * number of decimals per column. The table is as wide as its content and scrolls sideways
- * when that is wider than the page.
+ * Numbers align right with the same number of decimals per column. The table is as wide as its
+ * content and scrolls in its own box, under a fixed header, when it doesn't fit.
  */
 export function DataTable({ columns, rows, caption, formats: formatsProp }: DataTableProps) {
   const formats = formatsProp ?? columnFormats(rows, columns.length);
@@ -40,7 +44,10 @@ export function DataTable({ columns, rows, caption, formats: formatsProp }: Data
         </thead>
         <tbody>
           {rows.map((row, rowIndex) => (
-            <tr key={rowIndex}>
+            <tr
+              key={rowIndex}
+              style={{ "--i": Math.min(rowIndex, MAX_STAGGERED_ROWS) } as CSSProperties}
+            >
               {columns.map((_, index) => (
                 <td key={index} data-numeric={formats[index]?.numeric || undefined}>
                   <Cell value={row[index] ?? null} format={formats[index]} />

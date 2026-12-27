@@ -8,9 +8,9 @@ export function TablePreview({ table }: { table: TableSchema }) {
   return (
     <section className="preview" aria-labelledby="preview-title">
       <header className="preview-header">
-        <h1 id="preview-title" className="preview-title">
+        <h2 id="preview-title" className="preview-title">
           {table.name}
-        </h1>
+        </h2>
         <p className="preview-meta">
           {plural(table.row_count, "row")}, {plural(table.columns.length, "column")}
         </p>

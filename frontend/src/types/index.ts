@@ -35,10 +35,6 @@ export interface SchemaResponse {
   tables: TableSchema[];
 }
 
-export interface QueryRequest {
-  question: string;
-}
-
 export interface QueryResponse {
   sql: string;
   columns: string[];
@@ -55,12 +51,43 @@ export type ErrorCode =
   | "AI_ERROR"
   | "WORKSPACE_NOT_FOUND"
   | "TABLE_NOT_FOUND"
+  | "CHAT_NOT_FOUND"
   | "INTERNAL_ERROR"
   // Client-side only: the request never got a well-formed answer from the backend.
   | "NETWORK_ERROR"
   | "UNKNOWN_ERROR";
 
+export interface MessageError {
+  code: ErrorCode;
+  message: string;
+  status: number;
+  sql?: string | null;
+}
+
+export interface ChatMessage {
+  id: number;
+  question: string;
+  created_at: string;
+  // Exactly one of the two is set.
+  result: QueryResponse | null;
+  error: MessageError | null;
+}
+
+export interface ChatSummary {
+  id: string;
+  title: string;
+  updated_at: string;
+}
+
+export interface ChatList {
+  chats: ChatSummary[];
+}
+
+export interface ChatDetail extends ChatSummary {
+  messages: ChatMessage[];
+}
+
 export interface ErrorResponse {
-  // `sql` is set for SQL_NOT_ALLOWED and SQL_EXECUTION_ERROR from /query.
+  // `sql` is set for SQL_NOT_ALLOWED and SQL_EXECUTION_ERROR from a question.
   error: { code: ErrorCode; message: string; sql?: string };
 }

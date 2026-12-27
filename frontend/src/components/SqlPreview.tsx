@@ -1,4 +1,8 @@
-import { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useId, useState } from "react";
+
+import { SPRING } from "../motion";
+import { ChevronIcon } from "./icons";
 
 interface SqlPreviewProps {
   sql: string;
@@ -6,8 +10,13 @@ interface SqlPreviewProps {
   initiallyOpen?: boolean;
 }
 
-/** The generated SQL, collapsed by default: there for trust and debugging, not in the way. */
+/**
+ * The generated SQL, collapsed by default: there for trust and debugging, not in the way.
+ * Renders a button and, as its sibling, the panel, so the button can sit in a row of actions.
+ */
 export function SqlPreview({ sql, initiallyOpen = false }: SqlPreviewProps) {
+  const panelId = useId();
+  const [open, setOpen] = useState(initiallyOpen);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -27,16 +36,38 @@ export function SqlPreview({ sql, initiallyOpen = false }: SqlPreviewProps) {
   }
 
   return (
-    <details className="sql" open={initiallyOpen}>
-      <summary className="sql-summary">SQL query</summary>
-      <div className="sql-body">
-        <pre className="sql-code">
-          <code>{sql}</code>
-        </pre>
-        <button type="button" className="link-button sql-copy" onClick={copy}>
-          {copied ? "Copied" : "Copy"}
-        </button>
-      </div>
-    </details>
+    <>
+      <button
+        type="button"
+        className="text-button sql-toggle"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen(!open)}
+      >
+        <ChevronIcon />
+        SQL query
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            id={panelId}
+            className="sql"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ ...SPRING, bounce: 0 }}
+          >
+            <div className="sql-body">
+              <pre className="sql-code">
+                <code>{sql}</code>
+              </pre>
+              <button type="button" className="small-button quiet" onClick={copy}>
+                {copied ? "Copied" : "Copy"}
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
   );
 }
