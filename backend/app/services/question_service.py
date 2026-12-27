@@ -1,0 +1,49 @@
+"""Answer a question: the AI writes SQL, `query_service` checks and runs it.
+
+If the query is broken (bad syntax, a column that doesn't exist), the AI gets one chance to fix
+it. Its second answer goes through exactly the same checks as the first.
+"""
+
+from pathlib import Path
+
+from app.ai.base import AIProvider
+from app.errors import AppError
+from app.services import query_service
+from app.services.query_service import QueryResult
+from app.services.schema_service import SchemaTable
+
+# What the AI provider raises when the model says the data can't answer the question.
+_CANNOT_ANSWER_STATUS = 422
+
+
+def answer_question(
+    ai: AIProvider,
+    db_path: Path,
+    schema: list[SchemaTable],
+    question: str,
+    *,
+    max_rows: int,
+    timeout_seconds: float,
+) -> QueryResult:
+    def run(sql: str) -> QueryResult:
+        try:
+            return query_service.run_query(
+                db_path, sql, max_rows=max_rows, timeout_seconds=timeout_seconds
+            )
+        except AppError as exc:
+            exc.sql = sql  # show the user what the AI wrote when it is blocked or fails
+            raise
+
+    sql = ai.generate_sql(schema, question)
+    try:
+        return run(sql)
+    except AppError as failure:
+        if not failure.fixable_sql:
+            raise
+        try:
+            fixed_sql = ai.fix_sql(schema, question, sql, failure.message)
+        except AppError as exc:
+            if exc.status_code == _CANNOT_ANSWER_STATUS:
+                raise  # the model's reason says more than the SQL error
+            raise failure from exc  # AI unavailable: the SQL error is what the user can act on
+    return run(fixed_sql)

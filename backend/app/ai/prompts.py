@@ -48,6 +48,15 @@ def build_user_prompt(schema: list[SchemaTable], question: str) -> str:
     return "\n".join(parts)
 
 
+def build_fix_prompt(schema: list[SchemaTable], question: str, failed_sql: str, error: str) -> str:
+    return (
+        f"{build_user_prompt(schema, question)}\n\n"
+        f"Your previous query failed:\n{failed_sql}\n\n"
+        f"Error: {error}\n\n"
+        "Reply with a corrected query that answers the question."
+    )
+
+
 def _format_row(row: list[Any]) -> str:
     values = [
         (

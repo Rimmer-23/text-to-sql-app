@@ -56,7 +56,9 @@ def run_query(db_path: Path, sql: str, *, max_rows: int, timeout_seconds: float)
         except sqlite3.OperationalError as exc:
             if "interrupted" in str(exc).lower():
                 raise AppError(ErrorCode.SQL_EXECUTION_ERROR, "Query timed out", 400) from exc
-            raise AppError(ErrorCode.SQL_EXECUTION_ERROR, str(exc), 400) from exc
+            error = AppError(ErrorCode.SQL_EXECUTION_ERROR, str(exc), 400)
+            error.fixable_sql = True
+            raise error from exc
         except sqlite3.Error as exc:
             raise AppError(ErrorCode.SQL_EXECUTION_ERROR, str(exc), 400) from exc
 

@@ -22,6 +22,9 @@ Question → Gemini writes SQL → `sql_guard` checks it → SQLite runs it read
    data, and query results never go back to it.
 3. The SQL that comes back is treated as untrusted input (see below), executed, and returned with
    its column names so any result renders in the same generic table.
+4. If the query turns out broken (a syntax error, an unknown column), the model gets the query and
+   the error message back and has one chance to fix it. The new query passes the same checks.
+   Blocked queries are never sent back.
 
 ## Safety: the SQL comes from a model
 

@@ -24,6 +24,9 @@ class AppError(Exception):
         self.status_code = status_code
         # The SQL the AI generated, when the error is about that SQL, so the user can see it.
         self.sql: str | None = None
+        # The SQL is merely broken (syntax, unknown column), so asking the AI to fix it makes
+        # sense. Stays False for blocked queries: the AI must not be helped around the guard.
+        self.fixable_sql = False
 
 
 def _error_response(

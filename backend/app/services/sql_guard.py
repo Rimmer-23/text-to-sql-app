@@ -56,7 +56,9 @@ def validate_and_prepare(sql: str, max_rows: int) -> PreparedQuery:
     try:
         statements = [s for s in sqlglot.parse(sql, read="sqlite") if s is not None]
     except sqlglot.errors.SqlglotError as exc:
-        raise AppError(ErrorCode.SQL_NOT_ALLOWED, f"Could not parse SQL: {exc}", 400) from exc
+        error = AppError(ErrorCode.SQL_NOT_ALLOWED, f"Could not parse SQL: {exc}", 400)
+        error.fixable_sql = True
+        raise error from exc
 
     if len(statements) != 1:
         raise AppError(ErrorCode.SQL_NOT_ALLOWED, "Exactly one SQL statement is allowed", 400)

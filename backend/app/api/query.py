@@ -7,7 +7,7 @@ from app.ai.factory import get_ai_provider
 from app.config import Settings, get_settings
 from app.errors import AppError, ErrorCode
 from app.models.schemas import QueryRequest, QueryResponse
-from app.services import query_service, schema_service, workspace_service
+from app.services import question_service, schema_service, workspace_service
 
 router = APIRouter(prefix="/workspaces", tags=["query"])
 
@@ -26,15 +26,12 @@ def ask_question(
             ErrorCode.INVALID_REQUEST, "Upload at least one file before asking questions", 400
         )
 
-    sql = ai.generate_sql(tables, request.question)
-    try:
-        result = query_service.run_query(
-            db_path,
-            sql,
-            max_rows=settings.max_result_rows,
-            timeout_seconds=settings.query_timeout_seconds,
-        )
-    except AppError as exc:
-        exc.sql = sql  # show the user what the AI wrote when it is blocked or fails
-        raise
+    result = question_service.answer_question(
+        ai,
+        db_path,
+        tables,
+        request.question,
+        max_rows=settings.max_result_rows,
+        timeout_seconds=settings.query_timeout_seconds,
+    )
     return QueryResponse.model_validate(asdict(result))

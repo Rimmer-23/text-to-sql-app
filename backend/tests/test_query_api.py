@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from app.ai.base import AIProvider
 from app.ai.factory import get_ai_provider
 from app.config import get_settings
+from app.errors import AppError, ErrorCode
 from app.main import app
 
 
@@ -14,10 +15,15 @@ class FakeAI(AIProvider):
 
     def __init__(self) -> None:
         self.answer = "SELECT 1"
+        self.fix: str | AppError | None = None  # answer to a request to fix SQL, if different
         self.prompts: list[str] = []
 
     def complete(self, system_prompt: str, user_prompt: str) -> str:
         self.prompts.append(user_prompt)
+        if self.fix is not None and "Your previous query failed" in user_prompt:
+            if isinstance(self.fix, AppError):
+                raise self.fix
+            return self.fix
         return self.answer
 
 
@@ -74,6 +80,7 @@ def test_dangerous_sql_from_ai_is_blocked(client: TestClient, fake_ai: FakeAI) -
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "SQL_NOT_ALLOWED"
     assert response.json()["error"]["sql"] == "DROP TABLE sales"
+    assert len(fake_ai.prompts) == 1  # blocked queries are not sent back for a fix
 
     fake_ai.answer = "SELECT COUNT(*) AS n FROM sales"
     assert ask(client, workspace_id, "how many rows").json()["rows"] == [[3]]
@@ -96,6 +103,75 @@ def test_broken_sql_from_ai(client: TestClient, fake_ai: FakeAI) -> None:
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "SQL_EXECUTION_ERROR"
     assert response.json()["error"]["sql"] == "SELECT no_such_column FROM sales"
+    assert len(fake_ai.prompts) == 2  # one attempt to fix it, then give up
+
+
+@pytest.mark.parametrize(
+    ("broken", "error"),
+    [
+        ("SELECT town FROM sales", "no such column: town"),
+        ("SELECT city FROM (sales", "Could not parse SQL"),
+    ],
+)
+def test_broken_sql_is_fixed_by_the_ai(
+    client: TestClient, fake_ai: FakeAI, broken: str, error: str
+) -> None:
+    workspace_id = workspace_with_sales(client)
+    fake_ai.answer = broken
+    fake_ai.fix = "SELECT COUNT(DISTINCT city) AS n FROM sales"
+
+    response = ask(client, workspace_id, "how many cities")
+
+    assert response.status_code == 200
+    assert response.json()["rows"] == [[2]]
+    assert "COUNT(DISTINCT city)" in response.json()["sql"]  # the query that actually ran
+    first, second = fake_ai.prompts
+    assert second.startswith(first)  # same schema and question
+    assert broken in second
+    assert error in second
+
+
+def test_fixed_sql_is_guarded_too(client: TestClient, fake_ai: FakeAI) -> None:
+    workspace_id = workspace_with_sales(client)
+    fake_ai.answer = "SELECT town FROM sales"
+    fake_ai.fix = "DROP TABLE sales"
+
+    error = ask(client, workspace_id, "?").json()["error"]
+    assert error["code"] == "SQL_NOT_ALLOWED"
+    assert error["sql"] == "DROP TABLE sales"
+
+
+def test_ai_failure_during_fix_keeps_the_sql_error(client: TestClient, fake_ai: FakeAI) -> None:
+    workspace_id = workspace_with_sales(client)
+    fake_ai.answer = "SELECT town FROM sales"
+    fake_ai.fix = AppError(ErrorCode.AI_ERROR, "quota reached", 502)
+
+    error = ask(client, workspace_id, "?").json()["error"]
+    assert error["code"] == "SQL_EXECUTION_ERROR"
+    assert error["message"] == "no such column: town"
+    assert error["sql"] == "SELECT town FROM sales"
+
+
+def test_ai_can_give_up_during_fix(client: TestClient, fake_ai: FakeAI) -> None:
+    workspace_id = workspace_with_sales(client)
+    fake_ai.answer = "SELECT town FROM sales"
+    fake_ai.fix = "CANNOT_ANSWER: there are no towns"
+
+    response = ask(client, workspace_id, "?")
+    assert response.status_code == 422
+    assert response.json()["error"] == {"code": "AI_ERROR", "message": "there are no towns"}
+
+
+def test_timed_out_query_is_not_retried(client: TestClient, fake_ai: FakeAI, settings) -> None:
+    workspace_id = workspace_with_sales(client)
+    settings.query_timeout_seconds = 0.05
+    fake_ai.answer = (
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT COUNT(*) FROM n"
+    )
+
+    error = ask(client, workspace_id, "?").json()["error"]
+    assert error["message"] == "Query timed out"
+    assert len(fake_ai.prompts) == 1
 
 
 def test_workspace_without_tables(client: TestClient, fake_ai: FakeAI) -> None:

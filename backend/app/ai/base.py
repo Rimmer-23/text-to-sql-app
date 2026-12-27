@@ -8,7 +8,7 @@ The returned SQL is still untrusted: callers must run it through `sql_guard`.
 import re
 from abc import ABC, abstractmethod
 
-from app.ai.prompts import SYSTEM_PROMPT, build_user_prompt
+from app.ai.prompts import SYSTEM_PROMPT, build_fix_prompt, build_user_prompt
 from app.errors import AppError, ErrorCode
 from app.services.schema_service import SchemaTable
 
@@ -23,6 +23,10 @@ _OPENING_FENCE = re.compile(r"^```[A-Za-z]*\s*")
 class AIProvider(ABC):
     def generate_sql(self, schema: list[SchemaTable], question: str) -> str:
         raw = self.complete(SYSTEM_PROMPT, build_user_prompt(schema, question))
+        return extract_sql(raw)
+
+    def fix_sql(self, schema: list[SchemaTable], question: str, failed_sql: str, error: str) -> str:
+        raw = self.complete(SYSTEM_PROMPT, build_fix_prompt(schema, question, failed_sql, error))
         return extract_sql(raw)
 
     @abstractmethod
