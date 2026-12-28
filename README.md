@@ -7,6 +7,8 @@ SQLite runs it read-only, and the answer comes back as a table with a short expl
 
 - **Upload several CSV and Excel files at once.** Each file or Excel sheet becomes a table, so
   questions can join them.
+- **No files at hand?** "Create sample data" invents two or three related tables on a random,
+  unusual topic, a new one every time.
 - **Ask in plain English**, for example "Which 3 cities' customers spent the most on delivered orders?"
 - **Ask follow-ups.** "Only for 2025" or "sort it by name" refine the previous answer.
 - **Come back later.** Chats are saved; reopen any of them with all its answers.
@@ -38,6 +40,11 @@ Question → Gemini writes SQL → `sql_guard` checks it → SQLite runs it read
 5. The explanation comes from the model in the same reply as the SQL. It describes the query, not
    the result, which the model never sees.
 6. Questions, answers and errors are saved to the chat, in a separate `chats.db` next to the data.
+
+**Sample data** costs one request of about 600 tokens. The model gets two random ideas ("a castle;
+noise complaints") and returns only a recipe: columns, lists of values and ranges. The backend
+makes the rows from it, 200 to 500 in total. The next sample replaces the previous one; uploaded
+files are never touched.
 
 ## Safety: the SQL comes from a model
 
@@ -143,6 +150,7 @@ All settings come from `backend/.env` (see [`.env.example`](backend/.env.example
 |---|---|---|
 | `POST` | `/api/workspaces` | Create a workspace → `{ workspace_id }` |
 | `POST` | `/api/workspaces/{id}/files` | Upload one or more `.csv`, `.xlsx` or `.xls` files (multipart, field `files`) |
+| `POST` | `/api/workspaces/{id}/sample-data` | Invent sample tables → `{ topic, tables }`; replaces the previous sample |
 | `GET` | `/api/workspaces/{id}/schema` | Tables with columns, types, row counts and sample rows |
 | `DELETE` | `/api/workspaces/{id}/tables/{table}` | Remove a table |
 | `GET` | `/api/workspaces/{id}/chats` | Chats, most recent first: `{ chats: [{ id, title, updated_at }] }` |
@@ -165,7 +173,7 @@ backend/
   app/
     api/          # thin FastAPI routers
     ai/           # provider interface, prompt, Gemini provider
-    services/     # ingest, schema, sql_guard, query execution, chats
+    services/     # ingest, sample data, schema, sql_guard, query execution, chats
     models/       # Pydantic request and response models
   evals/          # accuracy check against the real model
   tests/

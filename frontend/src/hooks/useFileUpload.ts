@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError } from "../api/client";
+import type { SampleDataResponse } from "../types";
 
 export type UploadState =
   | { status: "idle" }
   | { status: "uploading"; count: number }
-  | { status: "done"; tables: string[] }
+  | { status: "inventing" }
+  | { status: "done"; tables: string[]; topic?: string }
   | { status: "failed"; message: string };
 
 const DONE_MESSAGE_MS = 4000;
 
-/** Upload state shared by every way to add files: button, composer and drag and drop. */
-export function useFileUpload(upload: (files: File[]) => Promise<string[]>) {
+/** State shared by every way to add tables: buttons, composer, drag and drop, sample data. */
+export function useFileUpload(
+  upload: (files: File[]) => Promise<string[]>,
+  createSampleData: () => Promise<SampleDataResponse>,
+) {
   const [state, setState] = useState<UploadState>({ status: "idle" });
   const busy = useRef(false);
 
@@ -40,5 +45,21 @@ export function useFileUpload(upload: (files: File[]) => Promise<string[]>) {
     [upload],
   );
 
-  return { state, add };
+  const invent = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setState({ status: "inventing" });
+    try {
+      const { topic, tables } = await createSampleData();
+      setState({ status: "done", topic, tables: tables.map((table) => table.name) });
+    } catch (error) {
+      const message =
+        error instanceof ApiError ? error.message : "Could not create sample data. Try again.";
+      setState({ status: "failed", message });
+    } finally {
+      busy.current = false;
+    }
+  }, [createSampleData]);
+
+  return { state, busy: state.status === "uploading" || state.status === "inventing", add, invent };
 }

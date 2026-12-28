@@ -183,6 +183,42 @@ describe("App", () => {
     );
   });
 
+  it("creates sample data in a new workspace, and again once there is data", async () => {
+    const topics = ["Night ferry for owls", "Moon mail"];
+    const sample = { ...SALES, source_file: "sample data" };
+    const calls = mockFetch({
+      ...noChats,
+      "POST /workspaces": () => ({ status: 201, body: { workspace_id: WORKSPACE } }),
+      [`POST /workspaces/${WORKSPACE}/sample-data`]: () => ({
+        status: 200,
+        body: { topic: topics.shift(), tables: [sample] },
+      }),
+      [`GET /workspaces/${WORKSPACE}/schema`]: schema([SALES]),
+    });
+    render(<App />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Create sample data" }));
+    expect(await screen.findByText("Night ferry for owls. Added sales")).toBeVisible();
+    expect(await tableButton("sales")).toBeVisible();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Create sample data" }));
+    expect(await screen.findByText("Moon mail. Added sales")).toBeVisible();
+    expect(calls.filter((call) => call.path === "/workspaces")).toHaveLength(1);
+  });
+
+  it("shows why sample data could not be created", async () => {
+    localStorage.setItem("textToSql.workspaceId", WORKSPACE);
+    mockFetch({
+      ...noChats,
+      [`GET /workspaces/${WORKSPACE}/schema`]: schema([]),
+      [`POST /workspaces/${WORKSPACE}/sample-data`]: apiError("AI_ERROR", "Quota reached.", 502),
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: "Create sample data" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Quota reached.");
+    expect(screen.getByRole("button", { name: "Create sample data" })).toBeEnabled();
+  });
+
   it("switches the theme and remembers it", async () => {
     mockFetch({});
     render(<App />);

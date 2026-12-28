@@ -4,6 +4,7 @@ import type {
   ChatMessage,
   ErrorCode,
   ErrorResponse,
+  SampleDataResponse,
   SchemaResponse,
   UploadResponse,
   WorkspaceCreated,
@@ -81,6 +82,10 @@ export const api = {
       body: form,
     });
   },
+
+  /** Tables on a random topic. They replace the ones created this way before. */
+  createSampleData: (workspaceId: string) =>
+    request<SampleDataResponse>(`${workspacePath(workspaceId)}/sample-data`, { method: "POST" }),
 
   deleteTable: (workspaceId: string, table: string) =>
     request<void>(`${workspacePath(workspaceId)}/tables/${encodeURIComponent(table)}`, {

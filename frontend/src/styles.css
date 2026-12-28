@@ -16,8 +16,9 @@
   --shadow: 0 1px 2px rgb(0 0 0 / 4%), 0 12px 32px -12px rgb(0 0 0 / 14%);
   --scrim: rgb(0 0 0 / 28%);
 
-  --font-ui: "Hanken Grotesk", system-ui, sans-serif;
-  --font-data: "IBM Plex Mono", ui-monospace, monospace;
+  --font-title: "Besley", Georgia, serif;
+  --font-ui: "Schibsted Grotesk", system-ui, sans-serif;
+  --font-data: "Spline Sans Mono", ui-monospace, monospace;
 
   --radius-control: 0.625rem;
   --radius-panel: 1.25rem;
@@ -182,6 +183,7 @@ button:disabled {
 }
 
 .load-error-title {
+  font-family: var(--font-title);
   color: var(--ink);
   font-size: 1.5rem;
   font-weight: 500;
@@ -240,12 +242,14 @@ button:disabled {
   background: var(--ink-hover);
 }
 
+.button.quiet,
 .small-button.quiet {
   border-color: var(--rule);
   background: transparent;
   color: var(--ink);
 }
 
+.button.quiet:hover:not(:disabled),
 .small-button.quiet:hover:not(:disabled) {
   border-color: var(--ink);
   background: transparent;
@@ -299,8 +303,12 @@ button:disabled {
   transition: color 150ms ease;
 }
 
-.text-button:hover {
+.text-button:hover:not(:disabled) {
   color: var(--ink);
+}
+
+.text-button:disabled {
+  opacity: 0.4;
 }
 
 /* --- mark -------------------------------------------------------------------------------- */
@@ -606,6 +614,7 @@ button:disabled {
 }
 
 .greeting-title {
+  font-family: var(--font-title);
   font-size: clamp(2rem, 1.25rem + 2.4vw, 3rem);
   font-weight: 500;
   letter-spacing: -0.035em;
@@ -642,6 +651,25 @@ button:disabled {
 
 .dropzone-title {
   font-weight: 500;
+}
+
+.dropzone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.625rem;
+}
+
+.dropzone-actions .button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* Below the suggestions once there is data: the next random data set. */
+.sample-again {
+  display: flex;
+  margin: 1.25rem auto 0;
 }
 
 .dropzone-hint {
@@ -1346,6 +1374,7 @@ button:disabled {
 /* --- drag and drop ----------------------------------------------------------------------- */
 
 .drop-overlay {
+  font-family: var(--font-title);
   position: fixed;
   inset: 0;
   z-index: 10;

@@ -21,6 +21,10 @@ export interface UploadResponse {
   tables: UploadedTable[];
 }
 
+export interface SampleDataResponse extends UploadResponse {
+  topic: string;
+}
+
 export type CellValue = string | number | boolean | null;
 
 export interface TableSchema {

@@ -1,4 +1,4 @@
-"""Prompt for turning a user's question into a single SQLite SELECT."""
+"""Prompts: turning a user's question into a SQLite SELECT, and inventing sample data."""
 
 import json
 from collections.abc import Sequence
@@ -103,6 +103,42 @@ def build_fix_prompt(
         f"Error: {error}\n\n"
         "Reply with a corrected query that answers the question."
     )
+
+
+# Read by sample_data_service. The model describes columns instead of writing rows: that keeps the
+# answer at a few hundred tokens however many rows there are.
+SAMPLE_DATA_PROMPT = """\
+You are an expert in data modeling. You invent a small database for people who want to try out \
+an app that answers questions about data.
+
+Rules:
+- Combine the two given ideas into one specific, unusual topic. Be playful, but keep the data \
+believable within that topic.
+- Write 2 or 3 tables with 4 to 6 columns each. The last one records events (orders, visits, \
+incidents) and refers to the others.
+- Every table gets an "id" column by itself: don't write it.
+- Names of tables (plural) and columns are English snake_case.
+- Write one column per line, as "name: kind details". Separate values with commas. The kinds are:
+  mix = names of people or things, made of two parts: mix <7 first parts> + <7 second parts>. \
+Invent words that fit the topic and the column, such as first and last names for people
+  pick = one of 4 to 8 categories: pick low, high
+  int and real = a number in a range: int 1..20
+  date = a day in the last two years, without details
+  ref = the id of a row in a table above: ref teams
+- Put a "?" after the name of one or two columns where a value can be missing.
+
+Reply in this format only, no markdown:
+TOPIC: <3 to 6 words>
+TABLE teams
+name: mix <7 first parts> + <7 second parts>
+budget?: int 100..900
+TABLE matches
+team_id: ref teams
+played_on: date"""
+
+
+def build_sample_data_prompt(place: str, activity: str) -> str:
+    return f"Ideas: {place}; {activity}"
 
 
 def _format_row(row: list[Any]) -> str:

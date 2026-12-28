@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { ApiError, api } from "../api/client";
-import type { TableSchema } from "../types";
+import type { SampleDataResponse, TableSchema } from "../types";
 
 const STORAGE_KEY = "textToSql.workspaceId";
 
@@ -37,6 +37,8 @@ export interface Workspace {
   loadError: string | null;
   /** Uploads files, creating the workspace on first use. Returns the new table names. */
   upload: (files: File[]) => Promise<string[]>;
+  /** Adds AI-made tables on a random topic, creating the workspace on first use. */
+  createSampleData: () => Promise<SampleDataResponse>;
   removeTable: (name: string) => Promise<void>;
   /** Drop the remembered workspace, e.g. after the server reported it missing. */
   forget: () => void;
@@ -89,25 +91,36 @@ export function useWorkspace(): Workspace {
     };
   }, [forgetWorkspace]);
 
-  const upload = useCallback(
-    async (files: File[]): Promise<string[]> => {
+  /** Runs a request that adds tables, in a new workspace if there is none, then reloads them. */
+  const addTables = useCallback(
+    async <T>(send: (workspaceId: string) => Promise<T>): Promise<T> => {
       let id = workspaceId ?? (await startWorkspace());
       let result;
       try {
-        result = await api.uploadFiles(id, files);
+        result = await send(id);
       } catch (error) {
         if (!isMissingWorkspace(error)) throw error;
         id = await startWorkspace();
-        result = await api.uploadFiles(id, files);
+        result = await send(id);
       }
 
       const schema = await api.getSchema(id);
       setTables(schema.tables);
       setLoadError(null);
-      return result.tables.map((table) => table.name);
+      return result;
     },
     [workspaceId, startWorkspace],
   );
+
+  const upload = useCallback(
+    async (files: File[]): Promise<string[]> => {
+      const { tables: added } = await addTables((id) => api.uploadFiles(id, files));
+      return added.map((table) => table.name);
+    },
+    [addTables],
+  );
+
+  const createSampleData = useCallback(() => addTables(api.createSampleData), [addTables]);
 
   const removeTable = useCallback(
     async (name: string): Promise<void> => {
@@ -118,5 +131,14 @@ export function useWorkspace(): Workspace {
     [workspaceId],
   );
 
-  return { workspaceId, tables, loading, loadError, upload, removeTable, forget: forgetWorkspace };
+  return {
+    workspaceId,
+    tables,
+    loading,
+    loadError,
+    upload,
+    createSampleData,
+    removeTable,
+    forget: forgetWorkspace,
+  };
 }

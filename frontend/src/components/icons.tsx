@@ -50,6 +50,13 @@ export const ChartIcon = () => (
   </Icon>
 );
 
+export const DiceIcon = () => (
+  <Icon>
+    <rect x="2.5" y="2.5" width="11" height="11" rx="2.5" />
+    <path d="M5.75 5.75h.01M10.25 5.75h.01M8 8h.01M5.75 10.25h.01M10.25 10.25h.01" />
+  </Icon>
+);
+
 export const DownloadIcon = () => (
   <Icon>
     <path d="M8 2.5v7.75M4.5 7 8 10.5 11.5 7M3 13.25h10" />

@@ -1,4 +1,4 @@
-"""Provider-agnostic interface for turning a question into SQL.
+"""Provider-agnostic interface for turning a question into SQL and inventing sample data.
 
 A provider only implements `complete` (one prompt in, raw text out); building the prompt and
 cleaning up the answer are shared, so adding a provider is a few lines.
@@ -10,7 +10,14 @@ from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from app.ai.prompts import SYSTEM_PROMPT, PastQuestion, build_fix_prompt, build_user_prompt
+from app.ai.prompts import (
+    SAMPLE_DATA_PROMPT,
+    SYSTEM_PROMPT,
+    PastQuestion,
+    build_fix_prompt,
+    build_sample_data_prompt,
+    build_user_prompt,
+)
 from app.errors import AppError, ErrorCode
 from app.services.schema_service import SchemaTable
 
@@ -50,6 +57,10 @@ class AIProvider(ABC):
     ) -> GeneratedQuery:
         prompt = build_fix_prompt(schema, question, failed_sql, error, history)
         return parse_answer(self.complete(SYSTEM_PROMPT, prompt))
+
+    def design_sample_data(self, place: str, activity: str) -> str:
+        """A recipe for sample tables that combine two ideas; see sample_data_service."""
+        return self.complete(SAMPLE_DATA_PROMPT, build_sample_data_prompt(place, activity))
 
     @abstractmethod
     def complete(self, system_prompt: str, user_prompt: str) -> str:

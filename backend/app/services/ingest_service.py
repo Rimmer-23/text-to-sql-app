@@ -11,6 +11,7 @@ from app.services.schema_service import is_service_table
 from app.services.workspace_service import COLUMNS_META_TABLE
 from app.utils.naming import make_unique, normalize_column_name, normalize_table_name
 
+SAMPLE_TABLES = "_sample_tables"  # names of tables that were generated, not uploaded
 SUPPORTED_EXTENSIONS = {".csv", ".xlsx", ".xls"}
 CSV_ENCODING = "utf-8-sig"  # also accepts plain UTF-8 without a BOM
 CSV_DELIMITERS = ",;\t|"
@@ -69,14 +70,25 @@ def ingest_files(db_path: Path, files: list[UploadedFile]) -> list[IngestedTable
 
     conn = sqlite3.connect(db_path)
     try:
-        existing = {
-            row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
-        }
-        result = []
-        for sheet in sheets:
-            table = _write_sheet(conn, sheet, existing)
-            existing.add(table.name)
-            result.append(table)
+        result = _write_sheets(conn, sheets)
+        conn.commit()
+        return result
+    finally:
+        conn.close()
+
+
+def replace_sample_tables(db_path: Path, sheets: list[ParsedSheet]) -> list[IngestedTable]:
+    """Store generated tables and drop the ones generated before. Uploaded tables stay."""
+    conn = sqlite3.connect(db_path)
+    try:
+        _ensure_sample_list(conn)
+        for (name,) in conn.execute(f"SELECT table_name FROM {SAMPLE_TABLES}").fetchall():
+            _drop_table(conn, name)
+        result = _write_sheets(conn, sheets)
+        conn.executemany(
+            f"INSERT INTO {SAMPLE_TABLES} (table_name) VALUES (?)",
+            [(table.name,) for table in result],
+        )
         conn.commit()
         return result
     finally:
@@ -93,12 +105,24 @@ def delete_table(db_path: Path, table_name: str) -> None:
         if exists is None or is_service_table(table_name):
             raise AppError(ErrorCode.TABLE_NOT_FOUND, f"Table '{table_name}' not found", 404)
 
-        quoted = '"' + table_name.replace('"', '""') + '"'
-        conn.execute(f"DROP TABLE {quoted}")
-        conn.execute(f"DELETE FROM {COLUMNS_META_TABLE} WHERE table_name = ?", (table_name,))
+        _ensure_sample_list(conn)
+        _drop_table(conn, table_name)
         conn.commit()
     finally:
         conn.close()
+
+
+def _ensure_sample_list(conn: sqlite3.Connection) -> None:
+    # Not part of a new workspace: those created before sample data existed don't have it.
+    conn.execute(f"CREATE TABLE IF NOT EXISTS {SAMPLE_TABLES} (table_name TEXT PRIMARY KEY)")
+
+
+def _drop_table(conn: sqlite3.Connection, table_name: str) -> None:
+    quoted = '"' + table_name.replace('"', '""') + '"'
+    conn.execute(f"DROP TABLE IF EXISTS {quoted}")
+    # From the sample list too, or a file uploaded later under this name would be replaced.
+    for listed_in in (COLUMNS_META_TABLE, SAMPLE_TABLES):
+        conn.execute(f"DELETE FROM {listed_in} WHERE table_name = ?", (table_name,))
 
 
 def parse_file(file: UploadedFile) -> list[ParsedSheet]:
@@ -253,6 +277,18 @@ def _try_dates(series: pd.Series) -> pd.Series | None:
         result[values.index] = parsed.dt.strftime(output_format)
         return result
     return None
+
+
+def _write_sheets(conn: sqlite3.Connection, sheets: list[ParsedSheet]) -> list[IngestedTable]:
+    existing = {
+        row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    result = []
+    for sheet in sheets:
+        table = _write_sheet(conn, sheet, existing)
+        existing.add(table.name)
+        result.append(table)
+    return result
 
 
 def _write_sheet(conn: sqlite3.Connection, sheet: ParsedSheet, existing: set[str]) -> IngestedTable:

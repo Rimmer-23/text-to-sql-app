@@ -13,8 +13,9 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
-    "@fontsource/hanken-grotesk": "^5.3.0",
-    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource/besley": "^6.0.0",
+    "@fontsource/schibsted-grotesk": "^6.0.1",
+    "@fontsource/spline-sans-mono": "^6.0.1",
     "motion": "^15.0.3",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"

@@ -8,7 +8,7 @@ import { columnFormats, formatCell } from "../tableData";
 
 const HEIGHT = 240;
 const MARGIN = { top: 12, right: 16, bottom: 28 };
-const CHAR_WIDTH = 7.3; // IBM Plex Mono at 12px, enough to reserve room for axis labels
+const CHAR_WIDTH = 7.3; // Spline Sans Mono at 12px, enough to reserve room for axis labels
 const DEFAULT_WIDTH = 600; // until the first measurement
 
 interface LineChartProps {

@@ -2,10 +2,12 @@ from dataclasses import asdict
 
 from fastapi import APIRouter, Depends, File, UploadFile
 
+from app.ai.base import AIProvider
+from app.ai.factory import get_ai_provider
 from app.config import Settings, get_settings
 from app.errors import AppError, ErrorCode
-from app.models.schemas import UploadedTable, UploadResponse
-from app.services import ingest_service, workspace_service
+from app.models.schemas import SampleDataResponse, UploadedTable, UploadResponse
+from app.services import ingest_service, sample_data_service, workspace_service
 
 router = APIRouter(prefix="/workspaces", tags=["files"])
 
@@ -33,3 +35,14 @@ def upload_files(
 
     tables = ingest_service.ingest_files(db_path, uploaded)
     return UploadResponse(tables=[UploadedTable.model_validate(asdict(t)) for t in tables])
+
+
+@router.post("/{workspace_id}/sample-data", response_model=SampleDataResponse)
+def create_sample_data(
+    workspace_id: str,
+    settings: Settings = Depends(get_settings),
+    ai: AIProvider = Depends(get_ai_provider),
+) -> SampleDataResponse:
+    db_path = workspace_service.get_db_path(settings.data_dir, workspace_id)
+    sample = sample_data_service.create_sample_data(ai, db_path)
+    return SampleDataResponse.model_validate(asdict(sample))

@@ -6,6 +6,7 @@ import { DropOverlay } from "./components/DropOverlay";
 import { Dropzone } from "./components/Dropzone";
 import { Greeting } from "./components/Greeting";
 import { Mark } from "./components/Mark";
+import { SampleDataButton } from "./components/SampleDataButton";
 import { Sidebar } from "./components/Sidebar";
 import { Suggestions } from "./components/Suggestions";
 import { TableDialog } from "./components/TableDialog";
@@ -21,7 +22,7 @@ import { suggestQuestions } from "./suggestions";
 export function App() {
   const workspace = useWorkspace();
   const chats = useChats(workspace.workspaceId, workspace.forget);
-  const upload = useFileUpload(workspace.upload);
+  const upload = useFileUpload(workspace.upload, workspace.createSampleData);
   const { add: addFiles } = upload;
   const [previewName, setPreviewName] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -126,7 +127,11 @@ export function App() {
           >
             <UploadNotice state={upload.state} />
             {needsData ? (
-              <Dropzone busy={upload.state.status === "uploading"} onChoose={chooseFiles} />
+              <Dropzone
+                busy={upload.busy}
+                onChoose={chooseFiles}
+                onCreateSample={() => void upload.invent()}
+              />
             ) : (
               <Composer
                 inputRef={questionInput}
@@ -144,10 +149,17 @@ export function App() {
               />
             )}
             {isNewChat && !needsData && (
-              <Suggestions
-                questions={suggestQuestions(tables)}
-                onAsk={(question) => void chats.ask(question)}
-              />
+              <>
+                <Suggestions
+                  questions={suggestQuestions(tables)}
+                  onAsk={(question) => void chats.ask(question)}
+                />
+                <SampleDataButton
+                  className="text-button sample-again"
+                  busy={upload.busy}
+                  onCreate={() => void upload.invent()}
+                />
+              </>
             )}
           </motion.div>
         </main>

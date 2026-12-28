@@ -38,6 +38,10 @@ class UploadResponse(BaseModel):
     tables: list[UploadedTable]
 
 
+class SampleDataResponse(UploadResponse):
+    topic: str
+
+
 class TableSchema(BaseModel):
     name: str
     row_count: int
