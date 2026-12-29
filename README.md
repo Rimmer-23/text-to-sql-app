@@ -27,16 +27,16 @@ Question → Gemini writes SQL → `sql_guard` checks it → SQLite runs it read
 1. On upload, each CSV or Excel sheet is parsed with pandas (delimiter and types detected, titles
    above an Excel table skipped, column names normalized to `snake_case`) and stored as a table in
    the workspace's own SQLite file.
-2. For a question, the backend sends the model the **schema only**: table and column names, types,
-   the original column headers, three sample rows per table, and the list of values in text columns
-   with at most 20 repeating ones (a status, a category). The model never sees the full data, and
-   query results never go back to it. In a chat it also gets the last five answered questions with
-   their SQL, so it can understand a follow-up.
+2. For a question, the backend sends the model the **schema only**: names of tables and columns
+   with the original headers, types, row counts, and the format of date columns. Nothing from
+   inside the tables is sent, and query results never go back to the model. In a chat it also gets
+   the last five answered questions with their SQL, so it can understand a follow-up.
 3. The SQL that comes back is treated as untrusted input (see below), executed, and returned with
    its column names so any result renders in the same generic table.
 4. If the query turns out broken (a syntax error, an unknown column), the model gets the query and
    the error message back and has one chance to fix it. The new query passes the same checks.
-   Blocked queries are never sent back.
+   Blocked queries are never sent back. An error that only appears while the query runs can quote
+   a value from a table, so the model is told that it failed, but not the message.
 5. The explanation comes from the model in the same reply as the SQL. It describes the query, not
    the result, which the model never sees.
 6. Questions, answers and errors are saved to the chat, in a separate `chats.db` next to the data.
@@ -173,7 +173,8 @@ backend/
   app/
     api/          # thin FastAPI routers
     ai/           # provider interface, prompt, Gemini provider
-    services/     # ingest, sample data, schema, sql_guard, query execution, chats
+    databases/    # database interface and SQLite: schema, safe execution, dialect
+    services/     # ingest, sample data, sql_guard, questions, chats
     models/       # Pydantic request and response models
   evals/          # accuracy check against the real model
   tests/
@@ -216,18 +217,18 @@ It compares query **results** with those of hand-written SQL, not the SQL text, 
 answer can be computed in many ways. The questions cover joins, missing values, dates, shares,
 rankings, typos, vague wording and follow-ups in a chat, plus questions the app must refuse and attempts to change data.
 
-`gemini-3.5-flash-lite` got all 45 right on 2026-12-27. Don't expect 100% every time: runs
-with slightly different prompts on the same day scored 43 to 45. These two questions have been the
-least stable:
+`gemini-3.5-flash-lite` got 41 of 45 right on 2026-12-29. The same day it got 44 with the previous
+prompt, which also contained sample rows and lists of values: not sending any data has a price.
+Each number is a single run, and scores can shift by a question or two between runs. The four
+misses come from things the model can no longer see:
 
-- "What was the total revenue from delivered orders in 2025? Revenue is quantity times unit price
-  minus the discount.": it sometimes subtracts the discount as an amount,
-  although the column is a percentage.
-- "How many customers have ordered both a grinder and coffee beans?": it sometimes
-  returns a row with 1 for each such customer instead of one total.
+- Orders without a discount have an empty cell there, not 0. That broke "How many orders had no
+  discount?" and the share of revenue per category.
+- "how many ordrs got canceled": the data spells it "Cancelled".
+- "How many customers have ordered both a grinder and coffee beans?": it searched the product names,
+  although "Grinders" and "Beans" are categories.
 
-Run it after changing the prompt or the model. Scores can shift by a question between runs. The
-cases are in [`backend/evals/cases.py`](backend/evals/cases.py).
+Run it after changing the prompt or the model. The cases are in [`backend/evals/cases.py`](backend/evals/cases.py).
 
 ## Limitations
 
@@ -237,6 +238,9 @@ cases are in [`backend/evals/cases.py`](backend/evals/cases.py).
   Password-protected files can't be opened.
 - **One AI provider.** The provider interface is ready for others; OpenAI is planned.
 - **English data and questions.** CSV files must be UTF-8.
+- **The model doesn't see your values.** It guesses how they are spelled from the question. If the
+  data says "CZ" and you ask about "Czechia", the answer can come out empty; use the word from
+  the data.
 - **Small to medium data.** SQLite is plenty for files up to the upload limit; larger data
   would call for DuckDB or PostgreSQL.
 - **Model mistakes are possible.** The explanation can be wrong too; the SQL is always
