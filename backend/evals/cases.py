@@ -1,4 +1,4 @@
-"""Eval cases for the sample-data store.
+"""Eval cases for the coffee store in sample-data/. The others are in random_cases.py.
 
 `gold` lists SQL whose result is a correct answer. List more than one when a question has several
 fair readings or output formats. `gold=[]` means the app must refuse or block the request.

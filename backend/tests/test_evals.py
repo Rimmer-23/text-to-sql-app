@@ -1,6 +1,6 @@
 """The eval harness itself, without a model: gold queries run, and scoring is right."""
 
-from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
@@ -8,8 +8,8 @@ from app.ai.base import AIProvider
 from app.databases.base import Database
 from app.errors import AppError, ErrorCode
 from app.services.query_service import run_query
-from evals.cases import CASES, Case
-from evals.run import ThrottledAI, load_sample_db, run_case, same_result
+from evals.cases import Case
+from evals.run import ALL_CASES, ThrottledAI, load_db, run_case, same_result
 
 COUNT_ORDERS = Case("count", "simple", "How many orders?", ("SELECT COUNT(*) FROM orders",))
 MUST_REFUSE = Case("weather", "refuse", "Weather?")
@@ -27,20 +27,41 @@ class ScriptedAI(AIProvider):
 
 
 @pytest.fixture(scope="module")
-def store(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Database]:
-    yield load_sample_db(tmp_path_factory.mktemp("evals"))
+def databases(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Database]:
+    folder = tmp_path_factory.mktemp("evals")
+    return {name: load_db(name, folder) for name in ALL_CASES}
+
+
+@pytest.fixture
+def store(databases: dict[str, Database]) -> Database:
+    return databases["coffee"]
 
 
 def test_case_ids_are_unique() -> None:
-    assert len({case.id for case in CASES}) == len(CASES)
+    ids = [case.id for cases in ALL_CASES.values() for case in cases]
+    assert len(set(ids)) == len(ids)
 
 
-@pytest.mark.parametrize("case", [case for case in CASES if case.gold], ids=lambda case: case.id)
-def test_gold_queries_run(case: Case, store: Database) -> None:
-    for gold in case.gold:
-        rows = run_query(store, gold, max_rows=1000, timeout_seconds=5).rows
-        assert rows or case.id == "customers_without_orders"
-        assert all(value is not None for row in rows for value in row)
+@pytest.mark.parametrize("name", ALL_CASES)
+def test_gold_queries_run(name: str, databases: dict[str, Database]) -> None:
+    for case in ALL_CASES[name]:
+        for gold in case.gold:
+            result = run_query(databases[name], gold, max_rows=1000, timeout_seconds=5)
+            assert result.rows or case.id == "customers_without_orders", case.id
+            assert all(value is not None for row in result.rows for value in row), case.id
+
+
+def test_generated_data_depends_only_on_the_seed(tmp_path: Path) -> None:
+    first, again, other = (load_db("clinic", tmp_path, seed).get_schema() for seed in (1, 1, 2))
+    assert first == again
+    assert first != other
+
+
+def test_cached_answers_are_not_requested_again(store: Database) -> None:
+    ai = ThrottledAI(ScriptedAI("SELECT COUNT(*) FROM orders"), min_interval=0, cache={})
+    assert run_case(COUNT_ORDERS, ai, store)["passed"]
+    assert run_case(COUNT_ORDERS, ai, store)["passed"]
+    assert ai.sent == 1
 
 
 @pytest.mark.parametrize(

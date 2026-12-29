@@ -12,6 +12,7 @@ SQLite runs it read-only, and the answer comes back as a table with a short expl
 - **Ask in plain English**, for example "Which 3 cities' customers spent the most on delivered orders?"
 - **Ask follow-ups.** "Only for 2025" or "sort it by name" refine the previous answer.
 - **Come back later.** Chats are saved; reopen any of them with all its answers.
+- **No confident zeros.** If the data has no "canceled", the app says so and shows what it does have.
 - **Know what was counted.** Each answer says in a sentence or two what it shows and what it leaves
   out, such as cancelled orders.
 - **See a chart when you want one.** "Show chart" draws bars, or a line for change over time.
@@ -28,18 +29,22 @@ Question → Gemini writes SQL → `sql_guard` checks it → SQLite runs it read
    above an Excel table skipped, column names normalized to `snake_case`) and stored as a table in
    the workspace's own SQLite file.
 2. For a question, the backend sends the model the **schema only**: names of tables and columns
-   with the original headers, types, row counts, and the format of date columns. Nothing from
-   inside the tables is sent, and query results never go back to the model. In a chat it also gets
-   the last five answered questions with their SQL, so it can understand a follow-up.
+   with their types, row counts, the format of dates and which columns have empty cells. Nothing
+   from inside the tables is sent, and query results never go back to the model. In a chat it also
+   gets the last five answered questions with their SQL, so it can understand a follow-up.
 3. The SQL that comes back is treated as untrusted input (see below), executed, and returned with
    its column names so any result renders in the same generic table.
 4. If the query turns out broken (a syntax error, an unknown column), the model gets the query and
    the error message back and has one chance to fix it. The new query passes the same checks.
    Blocked queries are never sent back. An error that only appears while the query runs can quote
    a value from a table, so the model is told that it failed, but not the message.
-5. The explanation comes from the model in the same reply as the SQL. It describes the query, not
+5. The model has to guess how values are spelled, so the backend compares its guesses with the
+   data. `'sick leave'` becomes `'SICK_LEAVE'` without asking anyone. If no row at all has a value,
+   the model is told so, but not what is there instead, and can try other forms once: `'Germany'`,
+   then `'DE'`. What still isn't found is shown above the answer, with the values that do exist.
+6. The explanation comes from the model in the same reply as the SQL. It describes the query, not
    the result, which the model never sees.
-6. Questions, answers and errors are saved to the chat, in a separate `chats.db` next to the data.
+7. Questions, answers and errors are saved to the chat, in a separate `chats.db` next to the data.
 
 **Sample data** costs one request of about 600 tokens. The model gets two random ideas ("a castle;
 noise complaints") and returns only a recipe: columns, lists of values and ranges. The backend
@@ -157,7 +162,7 @@ All settings come from `backend/.env` (see [`.env.example`](backend/.env.example
 | `GET` | `/api/workspaces/{id}/chats/{chat}` | One chat with its `messages` |
 | `POST` | `/api/workspaces/{id}/chats/{chat}/messages` | `{ question }` → `{ id, question, created_at, result, error }`. The client picks the chat's UUID; its first message creates the chat. |
 | `DELETE` | `/api/workspaces/{id}/chats/{chat}` | Delete a chat |
-| `POST` | `/api/workspaces/{id}/query` | One question without a chat: `{ question }` → `{ sql, columns, rows, row_count, truncated, explanation }`. `explanation` can be `null`. |
+| `POST` | `/api/workspaces/{id}/query` | One question without a chat: `{ question }` → `{ sql, columns, rows, row_count, truncated, explanation, notes }`. `explanation` can be `null`; `notes` lists values that were not found. |
 
 A message's `result` has the same shape as the answer of `/query`.
 
@@ -204,31 +209,45 @@ GitHub Actions runs all of these checks on every pull request and push to `main`
 
 ## Accuracy
 
-Tests can't tell whether the model understands a question, so a separate script asks it 45
-questions about the sample data and scores the answers:
+Tests can't tell whether the model understands a question, so a separate script asks it 156
+questions about seven data sets and scores the answers:
 
 ```bash
 # backend/, with an API key in .env
-python -m evals.run                   # about 4 minutes and 45 requests of your quota
-python -m evals.run --only wording    # one category
+python -m evals.run                      # about 12 minutes and 180 requests of your quota
+python -m evals.run --data clinic bank   # some of the data sets
+python -m evals.run --seed 7             # other random data
 ```
 
-It compares query **results** with those of hand-written SQL, not the SQL text, because the same
-answer can be computed in many ways. The questions cover joins, missing values, dates, shares,
-rankings, typos, vague wording and follow-ups in a chat, plus questions the app must refuse and attempts to change data.
+One data set is the coffee store in `sample-data/`. The other six are generated: a clinic, a
+company, a streaming service, logistics, real estate and a bank statement, with up to 5,000 rows
+per table. They are messy on purpose: codes, abbreviations, empty cells, yes/no as `Y`, `TRUE` or
+`1`, negative amounts. The questions are worded by someone who doesn't know how the file spells
+things.
 
-`gemini-3.5-flash-lite` got 41 of 45 right on 2026-12-29. The same day it got 44 with the previous
-prompt, which also contained sample rows and lists of values: not sending any data has a price.
-Each number is a single run, and scores can shift by a question or two between runs. The four
-misses come from things the model can no longer see:
+The script compares query **results** with those of hand-written SQL, not the SQL text, because
+the same answer can be computed in many ways. The questions cover joins, missing values, dates,
+shares, rankings, typos, vague wording and follow-ups in a chat, plus questions the app must refuse
+and attempts to change data. Answers are cached, so only requests that changed use your quota.
 
-- Orders without a discount have an empty cell there, not 0. That broke "How many orders had no
-  discount?" and the share of revenue per category.
-- "how many ordrs got canceled": the data spells it "Cancelled".
-- "How many customers have ordered both a grinder and coffee beans?": it searched the product names,
-  although "Grinders" and "Beans" are categories.
+Results of `gemini-3.5-flash-lite` on 2026-12-29, one run each:
 
-Run it after changing the prompt or the model. The cases are in [`backend/evals/cases.py`](backend/evals/cases.py).
+| | Correct | On the control sets |
+|---|---|---|
+| Prompt without table contents | 124 of 156 (79%) | 37 of 47 |
+| + values checked by the backend, new prompt rules | **151 of 156 (97%)** | 45 of 47 |
+
+The control sets (logistics, real estate, bank) were not looked at while improving the prompt, so
+they show that it wasn't just tuned to the questions. A question takes about 970 tokens in and 85
+out, including the second request that every eighth question needs. Scores can shift by a question
+or two between runs.
+
+What still goes wrong is mostly the meaning of words: "visits patients failed to show up for" also
+counts cancelled visits, and "phones" doesn't find `iOS` and `Android`. In the second case the app
+at least says that no device is called "phone" and lists the ones there are.
+
+Run it after changing the prompt, the model or the value check. The cases are in
+[`cases.py`](backend/evals/cases.py) and [`random_cases.py`](backend/evals/random_cases.py).
 
 ## Limitations
 
@@ -238,9 +257,8 @@ Run it after changing the prompt or the model. The cases are in [`backend/evals/
   Password-protected files can't be opened.
 - **One AI provider.** The provider interface is ready for others; OpenAI is planned.
 - **English data and questions.** CSV files must be UTF-8.
-- **The model doesn't see your values.** It guesses how they are spelled from the question. If the
-  data says "CZ" and you ask about "Czechia", the answer can come out empty; use the word from
-  the data.
+- **The model doesn't see your values.** Unusual codes are hard to guess. The app then says which
+  value it didn't find; ask again with the word from the data.
 - **Small to medium data.** SQLite is plenty for files up to the upload limit; larger data
   would call for DuckDB or PostgreSQL.
 - **Model mistakes are possible.** The explanation can be wrong too; the SQL is always
