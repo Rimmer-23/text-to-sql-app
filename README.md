@@ -255,7 +255,7 @@ Run it after changing the prompt, the model or the value check. The cases are in
   This is built for running locally, not for exposing to the internet.
 - **One table per Excel sheet.** Several tables side by side on one sheet are read as one.
   Password-protected files can't be opened.
-- **One AI provider.** The provider interface is ready for others; OpenAI is planned.
+- **Gemini only.** No other AI provider is supported.
 - **English data and questions.** CSV files must be UTF-8.
 - **The model doesn't see your values.** Unusual codes are hard to guess. The app then says which
   value it didn't find; ask again with the word from the data.
