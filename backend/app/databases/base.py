@@ -1,0 +1,64 @@
+"""What the app needs from a database that holds the user's tables.
+
+Everything specific to one engine (reading the schema, a safe connection, its errors) lives in
+the implementation, so supporting another database means adding one module next to `sqlite.py`.
+"""
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass
+class SchemaColumn:
+    name: str
+    original_name: str
+    type: str
+    values: list[str] = field(default_factory=list)  # all distinct values; empty = not listed
+
+
+@dataclass
+class SchemaTable:
+    name: str
+    row_count: int
+    columns: list[SchemaColumn]
+    sample_rows: list[list[Any]]
+
+
+@dataclass
+class PreparedQuery:
+    """A query that passed `sql_guard`, the only place that makes these."""
+
+    # Executed: carries the probe limit (one row more than displayed, see sql_guard).
+    sql: str
+    # Shown to the user: the same query with the limit they actually get, laid out on lines.
+    display_sql: str
+    # Rows beyond this count were cut off by our policy limit, not asked for by the query
+    # itself, so the caller should report them as truncated.
+    display_limit: int
+
+
+@dataclass
+class QueryResult:
+    sql: str
+    columns: list[str]
+    rows: list[list[Any]]
+    row_count: int
+    truncated: bool
+    explanation: str | None = None  # set by question_service: only the AI knows what it meant
+
+
+class Database(ABC):
+    @abstractmethod
+    def get_schema(self) -> list[SchemaTable]:
+        """User tables with columns, types, original column names, row count and sample rows.
+
+        Service tables (prefix `_`) are never included.
+        """
+
+    @abstractmethod
+    def execute(self, query: PreparedQuery, *, timeout_seconds: float) -> QueryResult:
+        """Run a checked query on a connection that can't write, whatever the query says.
+
+        Must raise AppError(SQL_EXECUTION_ERROR) when it fails or takes longer than the timeout.
+        """

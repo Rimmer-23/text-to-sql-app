@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from app.services.schema_service import SchemaTable
+from app.databases.base import SchemaTable
 
 # Long sample values only cost tokens: the model needs to see the format, not the content.
 _MAX_SAMPLE_CHARS = 80

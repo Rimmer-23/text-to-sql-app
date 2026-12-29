@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings, get_settings
+from app.databases.sqlite import SQLiteDatabase
 from app.main import app
 from app.services import workspace_service
 
@@ -30,3 +31,8 @@ def client(settings: Settings) -> Iterator[TestClient]:
 def db_path(settings: Settings) -> Path:
     workspace_id = workspace_service.create_workspace(settings.data_dir)
     return workspace_service.get_db_path(settings.data_dir, workspace_id)
+
+
+@pytest.fixture
+def database(db_path: Path) -> SQLiteDatabase:
+    return SQLiteDatabase(db_path)

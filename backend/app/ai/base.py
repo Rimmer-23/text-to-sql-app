@@ -18,8 +18,8 @@ from app.ai.prompts import (
     build_sample_data_prompt,
     build_user_prompt,
 )
+from app.databases.base import SchemaTable
 from app.errors import AppError, ErrorCode
-from app.services.schema_service import SchemaTable
 
 # The prompt asks the model to start its answer with this when the data can't answer the
 # question, so the user sees the reason instead of the result of a made-up query.

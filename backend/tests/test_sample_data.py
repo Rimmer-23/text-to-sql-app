@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from app.ai.base import AIProvider
 from app.ai.factory import get_ai_provider
+from app.databases.sqlite import SQLiteDatabase
 from app.main import app
 from app.services.query_service import run_query
 from app.services.sample_data_service import build_sheets, create_sample_data, parse_recipe
@@ -37,7 +38,7 @@ class FakeAI(AIProvider):
 
 
 def query(db_path: Path, sql: str) -> list[list]:
-    return run_query(db_path, sql, max_rows=1000, timeout_seconds=5).rows
+    return run_query(SQLiteDatabase(db_path), sql, max_rows=1000, timeout_seconds=5).rows
 
 
 def test_recipe_becomes_related_tables(db_path: Path) -> None:

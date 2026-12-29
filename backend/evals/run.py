@@ -22,14 +22,10 @@ from typing import Any
 from app.ai.base import AIProvider
 from app.ai.factory import get_ai_provider
 from app.config import get_settings
+from app.databases.base import Database
+from app.databases.sqlite import SQLiteDatabase
 from app.errors import AppError, ErrorCode
-from app.services import (
-    ingest_service,
-    query_service,
-    question_service,
-    schema_service,
-    workspace_service,
-)
+from app.services import ingest_service, query_service, question_service, workspace_service
 from evals.cases import CASES, Case
 
 SAMPLE_DATA = Path(__file__).parents[2] / "sample-data"
@@ -57,14 +53,14 @@ class ThrottledAI(AIProvider):
             self.busy_seconds += time.monotonic() - started
 
 
-def load_sample_db(data_dir: Path) -> Path:
+def load_sample_db(data_dir: Path) -> Database:
     db_path = workspace_service.get_db_path(data_dir, workspace_service.create_workspace(data_dir))
     files = [
         ingest_service.UploadedFile(filename=name, content=(SAMPLE_DATA / name).read_bytes())
         for name in SAMPLE_FILES
     ]
     ingest_service.ingest_files(db_path, files)
-    return db_path
+    return SQLiteDatabase(db_path)
 
 
 def _same_value(left: Any, right: Any) -> bool:
@@ -103,19 +99,19 @@ def same_result(gold: list[list[Any]], actual: list[list[Any]], ordered: bool) -
     )
 
 
-def run_case(case: Case, ai: ThrottledAI, db_path: Path) -> dict[str, Any]:
+def run_case(case: Case, ai: ThrottledAI, database: Database) -> dict[str, Any]:
     """One case → verdict. `provider_error` is not the model's mistake, so it isn't scored."""
 
     def query(sql: str) -> list[list[Any]]:
-        return query_service.run_query(db_path, sql, max_rows=1000, timeout_seconds=5).rows
+        return query_service.run_query(database, sql, max_rows=1000, timeout_seconds=5).rows
 
     sql, rows, explanation, detail = None, None, None, ""
     requests_before, busy_before = ai.requests, ai.busy_seconds
     try:
         result = question_service.answer_question(
             ai,
-            db_path,
-            schema_service.get_schema(db_path),
+            database,
+            database.get_schema(),
             case.question,
             history=case.history,
             max_rows=1000,
@@ -168,9 +164,9 @@ def main() -> int:
 
     results = []
     with tempfile.TemporaryDirectory() as tmp:
-        db_path = load_sample_db(Path(tmp))
+        database = load_sample_db(Path(tmp))
         for case in cases:
-            result = run_case(case, ai, db_path)
+            result = run_case(case, ai, database)
             results.append(result)
             print(
                 f"{'PASS' if result['passed'] else 'FAIL'}  {case.id:<26} {result['outcome']}"

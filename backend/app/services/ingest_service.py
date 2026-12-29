@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from app.databases.sqlite import is_service_table
 from app.errors import AppError, ErrorCode
-from app.services.schema_service import is_service_table
 from app.services.workspace_service import COLUMNS_META_TABLE
 from app.utils.naming import make_unique, normalize_column_name, normalize_table_name
 

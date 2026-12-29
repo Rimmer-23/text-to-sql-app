@@ -4,17 +4,16 @@ The AI's output is untrusted input. This module parses it with sqlglot and accep
 single, read-only SELECT (CTEs and set operations such as UNION are fine) that doesn't
 reference service tables, then rewrites its LIMIT to respect `max_rows`.
 
-The read-only SQLite connection (`query_service`) is a second, independent line of defense:
+The database's read-only connection (`app/databases`) is a second, independent line of defense:
 even a bug here can't turn into a write.
 """
-
-from dataclasses import dataclass
 
 import sqlglot
 from sqlglot import exp
 
+from app.databases.base import PreparedQuery
+from app.databases.sqlite import is_service_table
 from app.errors import AppError, ErrorCode
-from app.services.schema_service import is_service_table
 
 # Node types that must never appear anywhere in the parsed statement. The root-type check
 # below already excludes top-level DML/DDL, but sqlglot's grammar is permissive about what
@@ -30,17 +29,6 @@ _FORBIDDEN_NODE_TYPES: tuple[type[exp.Expression], ...] = (
     exp.Pragma,
     exp.Command,  # catches statements sqlglot has no dedicated node for (VACUUM, REINDEX, ...)
 )
-
-
-@dataclass
-class PreparedQuery:
-    # Executed: carries the probe limit (one row more than displayed, see _resolve_limits).
-    sql: str
-    # Shown to the user: the same query with the limit they actually get, laid out on lines.
-    display_sql: str
-    # Rows beyond this count were cut off by our policy limit, not asked for by the query
-    # itself, so the caller should report them as truncated.
-    display_limit: int
 
 
 def validate_and_prepare(sql: str, max_rows: int) -> PreparedQuery:

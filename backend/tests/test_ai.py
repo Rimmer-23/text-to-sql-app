@@ -7,8 +7,8 @@ from app.ai.base import AIProvider, GeneratedQuery, extract_sql, parse_answer
 from app.ai.factory import _build_provider
 from app.ai.gemini import GeminiProvider
 from app.ai.prompts import SYSTEM_PROMPT, PastQuestion, build_fix_prompt, build_user_prompt
+from app.databases.base import SchemaColumn, SchemaTable
 from app.errors import AppError, ErrorCode
-from app.services.schema_service import SchemaColumn, SchemaTable
 
 SALES = SchemaTable(
     name="sales",

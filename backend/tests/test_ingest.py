@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 from openpyxl import Workbook
 
+from app.databases.sqlite import SQLiteDatabase
 from app.errors import AppError, ErrorCode
 from app.services.ingest_service import UploadedFile, ingest_files
-from app.services.schema_service import get_schema
 from app.utils.naming import make_unique, normalize_column_name, normalize_table_name
 
 
@@ -277,7 +277,7 @@ def test_bad_file_aborts_whole_upload(db_path: Path) -> None:
     with pytest.raises(AppError):
         ingest_files(db_path, [csv_file("good.csv", "a\n1\n"), UploadedFile("bad.txt", b"x")])
 
-    assert get_schema(db_path) == []
+    assert SQLiteDatabase(db_path).get_schema() == []
 
 
 # --- schema ---------------------------------------------------------------------------
@@ -287,7 +287,7 @@ def test_schema_hides_service_tables_and_limits_samples(db_path: Path) -> None:
     rows = "\n".join(f"{i},item{i}" for i in range(10))
     ingest_files(db_path, [csv_file("Products.csv", f"ID,Product Name\n{rows}\n")])
 
-    schema = get_schema(db_path)
+    schema = SQLiteDatabase(db_path).get_schema()
 
     assert [t.name for t in schema] == ["products"]
     table = schema[0]
@@ -302,7 +302,7 @@ def test_schema_hides_service_tables_and_limits_samples(db_path: Path) -> None:
 def _listed_values(db_path: Path, column: list[str]) -> list[str]:
     rows = "\n".join(f"{i},{value}" for i, value in enumerate(column))
     ingest_files(db_path, [csv_file("t.csv", f"id,value\n{rows}\n")])
-    return get_schema(db_path)[0].columns[1].values
+    return SQLiteDatabase(db_path).get_schema()[0].columns[1].values
 
 
 def test_schema_lists_all_values_of_a_category_column(db_path: Path) -> None:

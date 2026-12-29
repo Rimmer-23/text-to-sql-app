@@ -6,14 +6,12 @@ it. Its second answer goes through exactly the same checks as the first.
 
 from collections.abc import Sequence
 from dataclasses import replace
-from pathlib import Path
 
 from app.ai.base import AIProvider, GeneratedQuery
 from app.ai.prompts import PastQuestion
+from app.databases.base import Database, QueryResult, SchemaTable
 from app.errors import AppError
 from app.services import query_service
-from app.services.query_service import QueryResult
-from app.services.schema_service import SchemaTable
 
 # What the AI provider raises when the model says the data can't answer the question.
 _CANNOT_ANSWER_STATUS = 422
@@ -21,7 +19,7 @@ _CANNOT_ANSWER_STATUS = 422
 
 def answer_question(
     ai: AIProvider,
-    db_path: Path,
+    database: Database,
     schema: list[SchemaTable],
     question: str,
     *,
@@ -32,7 +30,7 @@ def answer_question(
     def run(query: GeneratedQuery) -> QueryResult:
         try:
             result = query_service.run_query(
-                db_path, query.sql, max_rows=max_rows, timeout_seconds=timeout_seconds
+                database, query.sql, max_rows=max_rows, timeout_seconds=timeout_seconds
             )
             return replace(result, explanation=query.explanation)
         except AppError as exc:

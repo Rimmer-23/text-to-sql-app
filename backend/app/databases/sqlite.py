@@ -1,0 +1,145 @@
+"""SQLite: one file per workspace.
+
+The connection is the second, independent layer of defense after `sql_guard`: it is opened
+read-only (URI `mode=ro`), so even a guard bug can't turn into a write.
+A soft timeout is enforced via SQLite's progress handler.
+"""
+
+import sqlite3
+import sys
+import time
+from pathlib import Path
+
+from app.databases.base import Database, PreparedQuery, QueryResult, SchemaColumn, SchemaTable
+from app.errors import AppError, ErrorCode
+from app.services.workspace_service import COLUMNS_META_TABLE
+
+_SAMPLE_ROWS = 3
+
+# A text column with a few short, repeating values (a status, a category) is listed in full:
+# three sample rows rarely show every value, and the AI would guess the spelling of the rest.
+_MAX_LISTED_VALUES = 20
+_MAX_LISTED_VALUE_CHARS = 80
+
+# Call the timeout check roughly every this many SQLite VM instructions. Small enough to
+# catch a runaway query promptly, large enough not to measurably slow queries down.
+_PROGRESS_HANDLER_INTERVAL = 1000
+
+# The timeout can't interrupt a single SQLite operation, and one call like
+# `randomblob(900000000)` allocates ~900 MB on its own. Capping the size of any one value
+# (string, blob or row) makes such queries fail fast instead. Uploads are capped at 50 MB
+# per file, so no legitimate cell comes close.
+_MAX_VALUE_BYTES = 10 * 1024 * 1024
+
+
+def is_service_table(name: str) -> bool:
+    return name.startswith("_") or name.lower().startswith("sqlite_")
+
+
+class SQLiteDatabase(Database):
+    def __init__(self, path: Path) -> None:
+        self._path = path
+
+    def get_schema(self) -> list[SchemaTable]:
+        conn = self._connect()
+        try:
+            table_names = [
+                row[0]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
+                )
+                if not is_service_table(row[0])
+            ]
+            original_names: dict[tuple[str, str], str] = {
+                (table, column): original
+                for table, column, original in conn.execute(
+                    f"SELECT table_name, column_name, original_name FROM {COLUMNS_META_TABLE}"
+                )
+            }
+            return [_read_table(conn, table, original_names) for table in table_names]
+        finally:
+            conn.close()
+
+    def execute(self, query: PreparedQuery, *, timeout_seconds: float) -> QueryResult:
+        conn = self._connect()
+        try:
+            conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, _MAX_VALUE_BYTES)
+            # The guard already rejects ATTACH; this makes it impossible at the engine level too.
+            conn.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
+            # By default SQLite reads an unknown column in double quotes as text, so SELECT "Nme"
+            # returns the word "Nme" for every row. As an error, it gets the query fixed instead.
+            if sys.version_info >= (3, 12):
+                conn.setconfig(sqlite3.SQLITE_DBCONFIG_DQS_DML, False)
+            deadline = time.monotonic() + timeout_seconds
+            conn.set_progress_handler(
+                lambda: 1 if time.monotonic() > deadline else 0, _PROGRESS_HANDLER_INTERVAL
+            )
+
+            cursor = conn.cursor()
+            try:
+                cursor.execute(query.sql)
+                fetched = cursor.fetchall()
+            except sqlite3.OperationalError as exc:
+                if "interrupted" in str(exc).lower():
+                    raise AppError(ErrorCode.SQL_EXECUTION_ERROR, "Query timed out", 400) from exc
+                error = AppError(ErrorCode.SQL_EXECUTION_ERROR, str(exc), 400)
+                error.fixable_sql = True
+                raise error from exc
+            except sqlite3.Error as exc:
+                raise AppError(ErrorCode.SQL_EXECUTION_ERROR, str(exc), 400) from exc
+
+            rows = [list(row) for row in fetched[: query.display_limit]]
+            return QueryResult(
+                sql=query.display_sql,
+                columns=[description[0] for description in cursor.description or []],
+                rows=rows,
+                row_count=len(rows),
+                truncated=len(fetched) > query.display_limit,
+            )
+        finally:
+            conn.set_progress_handler(None, 0)
+            conn.close()
+
+    def _connect(self) -> sqlite3.Connection:
+        return sqlite3.connect(f"file:{self._path}?mode=ro", uri=True)
+
+
+def _read_table(
+    conn: sqlite3.Connection, table: str, original_names: dict[tuple[str, str], str]
+) -> SchemaTable:
+    quoted = _quote(table)
+    columns = [
+        SchemaColumn(
+            name=name,
+            original_name=original_names.get((table, name), name),
+            type=col_type,
+            values=_get_listed_values(conn, quoted, name) if col_type == "TEXT" else [],
+        )
+        for _, name, col_type, *_ in conn.execute(f"PRAGMA table_info({quoted})")
+    ]
+    row_count = conn.execute(f"SELECT COUNT(*) FROM {quoted}").fetchone()[0]
+    samples = [
+        list(row) for row in conn.execute(f"SELECT * FROM {quoted} LIMIT ?", (_SAMPLE_ROWS,))
+    ]
+    return SchemaTable(name=table, row_count=row_count, columns=columns, sample_rows=samples)
+
+
+def _get_listed_values(conn: sqlite3.Connection, quoted_table: str, column: str) -> list[str]:
+    """All values of a category-like column, or [] if it holds names, IDs or free text."""
+    quoted = _quote(column)
+    values = [
+        row[0]
+        for row in conn.execute(
+            f"SELECT DISTINCT {quoted} FROM {quoted_table} WHERE {quoted} IS NOT NULL LIMIT ?",
+            (_MAX_LISTED_VALUES + 1,),
+        )
+    ]
+    if len(values) > _MAX_LISTED_VALUES or any(len(v) > _MAX_LISTED_VALUE_CHARS for v in values):
+        return []
+    # In a small table, names and emails are few as well, but they don't repeat.
+    filled = conn.execute(f"SELECT COUNT({quoted}) FROM {quoted_table}").fetchone()[0]
+    return sorted(values) if filled >= 2 * len(values) else []
+
+
+def _quote(identifier: str) -> str:
+    return '"' + identifier.replace('"', '""') + '"'

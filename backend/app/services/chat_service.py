@@ -15,10 +15,9 @@ from typing import Any
 
 from app.ai.base import AIProvider
 from app.ai.prompts import PastQuestion
+from app.databases.base import Database, QueryResult, SchemaTable
 from app.errors import AppError, ErrorCode
 from app.services import question_service
-from app.services.query_service import QueryResult
-from app.services.schema_service import SchemaTable
 
 CHATS_DB_FILENAME = "chats.db"
 
@@ -98,6 +97,7 @@ def delete_chat(db_path: Path, chat_id: str) -> None:
 def ask(
     ai: AIProvider,
     db_path: Path,
+    database: Database,
     schema: list[SchemaTable],
     chat_id: str,
     question: str,
@@ -105,12 +105,15 @@ def ask(
     max_rows: int,
     timeout_seconds: float,
 ) -> Message:
-    """Answer a question within a chat and remember both. The first question starts the chat."""
+    """Answer a question within a chat and remember both. The first question starts the chat.
+
+    `db_path` locates the chats, `database` holds the tables the question is about.
+    """
     history = _open_chat(db_path, chat_id, question)
     try:
         result = question_service.answer_question(
             ai,
-            db_path,
+            database,
             schema,
             question,
             history=history,

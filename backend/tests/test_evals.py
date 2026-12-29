@@ -1,11 +1,11 @@
 """The eval harness itself, without a model: gold queries run, and scoring is right."""
 
 from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 
 from app.ai.base import AIProvider
+from app.databases.base import Database
 from app.errors import AppError, ErrorCode
 from app.services.query_service import run_query
 from evals.cases import CASES, Case
@@ -27,7 +27,7 @@ class ScriptedAI(AIProvider):
 
 
 @pytest.fixture(scope="module")
-def store(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+def store(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Database]:
     yield load_sample_db(tmp_path_factory.mktemp("evals"))
 
 
@@ -36,7 +36,7 @@ def test_case_ids_are_unique() -> None:
 
 
 @pytest.mark.parametrize("case", [case for case in CASES if case.gold], ids=lambda case: case.id)
-def test_gold_queries_run(case: Case, store: Path) -> None:
+def test_gold_queries_run(case: Case, store: Database) -> None:
     for gold in case.gold:
         rows = run_query(store, gold, max_rows=1000, timeout_seconds=5).rows
         assert rows or case.id == "customers_without_orders"
@@ -75,7 +75,7 @@ def test_same_result(actual: list, ordered: bool, expected: bool) -> None:
     ],
 )
 def test_run_case(
-    store: Path, case: Case, answers: list, passed: bool, outcome: str, needed_fix: bool
+    store: Database, case: Case, answers: list, passed: bool, outcome: str, needed_fix: bool
 ) -> None:
     result = run_case(case, ThrottledAI(ScriptedAI(*answers), min_interval=0), store)
     assert (result["passed"], result["outcome"], result["needed_fix"]) == (

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, status
 from app.ai.base import AIProvider
 from app.ai.factory import get_ai_provider
 from app.config import Settings, get_settings
+from app.databases.sqlite import SQLiteDatabase
 from app.models.schemas import ChatDetail, ChatList, ChatMessage, ChatSummary, QueryRequest
 from app.services import chat_service, schema_service, workspace_service
 
@@ -41,10 +42,12 @@ def ask_in_chat(
 ) -> ChatMessage:
     """The client picks the chat's id; its first message creates the chat."""
     db_path = workspace_service.get_db_path(settings.data_dir, workspace_id)
+    database = SQLiteDatabase(db_path)
     message = chat_service.ask(
         ai,
         db_path,
-        schema_service.get_schema_to_query(db_path),
+        database,
+        schema_service.get_schema_to_query(database),
         str(chat_id),
         request.question,
         max_rows=settings.max_result_rows,
