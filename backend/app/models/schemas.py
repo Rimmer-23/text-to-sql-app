@@ -67,6 +67,7 @@ class QueryResponse(BaseModel):
     row_count: int
     truncated: bool
     explanation: str | None = None  # by the AI, in plain words; missing in older chats
+    notes: list[str] = []  # values the question asks about that the data doesn't have
 
 
 class MessageError(ErrorDetail):

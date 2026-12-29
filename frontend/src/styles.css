@@ -871,6 +871,18 @@ button:disabled {
   text-wrap: pretty;
 }
 
+/* A value from the question isn't in the data, so the answer below may not be what was meant. */
+.answer-note {
+  max-width: 38rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: var(--radius-control);
+  background: var(--hover);
+  font-size: 0.875rem;
+  line-height: 1.375rem;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
 .answer-status {
   color: var(--ink-muted);
   font-size: 0.875rem;
@@ -1030,6 +1042,7 @@ button:disabled {
 }
 
 .turn[data-live] .answer-explanation,
+.turn[data-live] .answer-note,
 .turn[data-live] .single-value,
 .turn[data-live] .result-empty,
 .turn[data-live] .query-error {

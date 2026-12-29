@@ -56,6 +56,12 @@ export function ChatTurn({ ref, turn, onRetry }: ChatTurnProps) {
             {turn.status === "answered" && turn.result.explanation && (
               <p className="answer-explanation">{turn.result.explanation}</p>
             )}
+            {turn.status === "answered" &&
+              turn.result.notes?.map((note) => (
+                <p key={note} className="answer-note">
+                  {note}
+                </p>
+              ))}
             {/* Next to a single value "1 row" says nothing new, but it still announces the answer. */}
             <p className={isSingle ? "visually-hidden" : "answer-status"} aria-live="polite">
               {turn.status === "pending" && (

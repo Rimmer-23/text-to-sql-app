@@ -47,6 +47,8 @@ export interface QueryResponse {
   truncated: boolean;
   /** What the query does, in the AI's words. Missing in older chats. */
   explanation?: string | null;
+  /** Values the question asks about that the data doesn't have. Missing in older chats. */
+  notes?: string[];
 }
 
 export type ErrorCode =

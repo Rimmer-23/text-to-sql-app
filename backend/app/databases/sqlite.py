@@ -149,6 +149,7 @@ def _read_table(
             original_name=original_names.get((table, name), name),
             type=col_type,
             date_format=_get_date_format(conn, quoted, name) if col_type == "TEXT" else None,
+            has_empty=_has_empty(conn, quoted, name),
         )
         for _, name, col_type, *_ in conn.execute(f"PRAGMA table_info({quoted})")
     ]
@@ -172,6 +173,11 @@ def _get_date_format(conn: sqlite3.Connection, quoted_table: str, column: str) -
         if only_dates:
             return date_format
     return None
+
+
+def _has_empty(conn: sqlite3.Connection, quoted_table: str, column: str) -> bool:
+    query = f"SELECT EXISTS (SELECT 1 FROM {quoted_table} WHERE {_quote(column)} IS NULL)"
+    return bool(conn.execute(query).fetchone()[0])
 
 
 def _quote(identifier: str) -> str:

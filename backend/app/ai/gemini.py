@@ -50,6 +50,12 @@ class GeminiProvider(AIProvider):
                 502,
             ) from exc
 
+        if usage := getattr(response, "usage_metadata", None):
+            thoughts = usage.thoughts_token_count or 0
+            self.last_tokens = (
+                usage.prompt_token_count or 0,
+                (usage.candidates_token_count or 0) + thoughts,
+            )
         if not response.text:
             raise AppError(ErrorCode.AI_ERROR, "AI returned an empty answer", 502)
         return response.text

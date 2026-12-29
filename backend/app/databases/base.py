@@ -5,7 +5,7 @@ the implementation, so supporting another database means adding one module next 
 """
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 
@@ -27,6 +27,7 @@ class SchemaColumn:
     original_name: str
     type: str
     date_format: str | None = None  # such as YYYY-MM-DD, if the column holds dates as text
+    has_empty: bool = False
 
 
 @dataclass
@@ -57,7 +58,12 @@ class QueryResult:
     rows: list[list[Any]]
     row_count: int
     truncated: bool
-    explanation: str | None = None  # set by question_service: only the AI knows what it meant
+    # The rest is set by question_service.
+    explanation: str | None = None  # by the AI: only it knows what the query meant
+    notes: list[str] = field(default_factory=list)  # about values that were not found
+    # The query as the AI wrote it, if `sql` has values corrected from the user's tables. Later
+    # questions in the chat send this one to the AI, which must not see those values.
+    ai_sql: str | None = None
 
 
 def is_service_table(name: str) -> bool:

@@ -140,7 +140,8 @@ def _open_chat(db_path: Path, chat_id: str, question: str) -> list[PastQuestion]
             (chat_id, title, _now()),
         )
         rows = conn.execute(
-            "SELECT question, json_extract(result, '$.sql') FROM messages "
+            "SELECT question, COALESCE(json_extract(result, '$.ai_sql'), "
+            "json_extract(result, '$.sql')) FROM messages "
             "WHERE chat_id = ? AND result IS NOT NULL ORDER BY id DESC LIMIT ?",
             (chat_id, MAX_HISTORY),
         ).fetchall()

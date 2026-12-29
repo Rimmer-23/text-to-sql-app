@@ -17,7 +17,7 @@ SALES = SchemaTable(
     row_count=2,
     columns=[
         SchemaColumn(name="city", original_name="City", type="TEXT"),
-        SchemaColumn(name="amount", original_name="amount", type="INTEGER"),
+        SchemaColumn(name="amount", original_name="Amount (%)", type="INTEGER"),
     ],
     sample_rows=[["Praha", 100], ["Brno", 250]],
 )
@@ -88,9 +88,8 @@ def test_empty_answer_is_an_error(raw: str) -> None:
 
 def test_prompt_contains_schema_original_names_and_question() -> None:
     prompt = build_user_prompt([SALES], "Top cities by amount")
-    assert 'Table "sales" (2 rows)' in prompt
-    assert '"city" TEXT  (original name: "City")' in prompt
-    assert '"amount" INTEGER\n' in prompt  # no redundant original name
+    assert "\nsales, 2 rows:\n  city TEXT\n" in prompt  # "City" says nothing new
+    assert '\n  amount INTEGER, original name "Amount (%)"\n' in prompt
     assert prompt.endswith("Question: Top cities by amount")
 
 
@@ -104,12 +103,13 @@ def test_prompt_includes_the_conversation_only_when_there_is_one() -> None:
     assert "conversation" not in build_user_prompt([SALES], "sort it")
 
 
-def test_prompt_gives_the_format_of_dates() -> None:
-    day = SchemaColumn("day", original_name="Day", type="TEXT", date_format="YYYY-MM-DD")
+def test_prompt_tells_about_dates_and_empty_cells() -> None:
+    day = SchemaColumn("day", "Day", type="TEXT", date_format="YYYY-MM-DD", has_empty=True)
     orders = SchemaTable(name="orders", row_count=9, columns=[day], sample_rows=[])
     prompt = build_user_prompt([orders], "q")
-    assert '"day" TEXT  (original name: "Day")  (dates, YYYY-MM-DD)' in prompt
-    assert "(dates" not in build_user_prompt([SALES], "q")
+    assert "\n  day TEXT, dates YYYY-MM-DD, some empty\n" in prompt
+    assert "dates" not in build_user_prompt([SALES], "q")
+    assert "empty" not in build_user_prompt([SALES], "q")
 
 
 def test_system_prompt_describes_the_database_it_is_given() -> None:

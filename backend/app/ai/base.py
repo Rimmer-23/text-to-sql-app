@@ -14,6 +14,7 @@ from app.ai.prompts import (
     SAMPLE_DATA_PROMPT,
     PastQuestion,
     build_fix_prompt,
+    build_match_prompt,
     build_sample_data_prompt,
     build_system_prompt,
     build_user_prompt,
@@ -40,6 +41,8 @@ class GeneratedQuery:
 
 
 class AIProvider(ABC):
+    last_tokens: tuple[int, int] = (0, 0)  # sent, received in the latest request; for evals
+
     def generate_sql(
         self,
         dialect: Dialect,
@@ -60,6 +63,19 @@ class AIProvider(ABC):
         history: Sequence[PastQuestion] = (),
     ) -> GeneratedQuery:
         prompt = build_fix_prompt(schema, question, failed_sql, error, history)
+        return parse_answer(self.complete(build_system_prompt(dialect), prompt))
+
+    def match_values(
+        self,
+        dialect: Dialect,
+        schema: list[SchemaTable],
+        question: str,
+        sql: str,
+        conditions: Sequence[str],
+        history: Sequence[PastQuestion] = (),
+    ) -> GeneratedQuery:
+        """Another query for the question, after no row met some conditions of the first."""
+        prompt = build_match_prompt(schema, question, sql, conditions, history)
         return parse_answer(self.complete(build_system_prompt(dialect), prompt))
 
     def design_sample_data(self, place: str, activity: str) -> str:

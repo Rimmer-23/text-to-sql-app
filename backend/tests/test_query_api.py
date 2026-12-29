@@ -17,17 +17,21 @@ class FakeAI(AIProvider):
     def __init__(self) -> None:
         self.answer = "SELECT 1"
         self.fix: str | AppError | None = None  # answer to a request to fix SQL, if different
+        self.match: str | AppError | None = None  # the same for a value that was not found
         self.prompts: list[str] = []
         self.system_prompts: list[str] = []
 
     def complete(self, system_prompt: str, user_prompt: str) -> str:
         self.prompts.append(user_prompt)
         self.system_prompts.append(system_prompt)
-        if self.fix is not None and "Your previous query failed" in user_prompt:
-            if isinstance(self.fix, AppError):
-                raise self.fix
-            return self.fix
-        return self.answer
+        answer: str | AppError | None = None
+        if "Your previous query failed" in user_prompt:
+            answer = self.fix
+        elif "no row at all meets" in user_prompt:
+            answer = self.match
+        if isinstance(answer, AppError):
+            raise answer
+        return self.answer if answer is None else answer
 
 
 @pytest.fixture
@@ -70,8 +74,8 @@ def test_question_to_result(client: TestClient, fake_ai: FakeAI) -> None:
     assert body["sql"].startswith("SELECT\n")  # laid out on lines for reading
 
     prompt = fake_ai.prompts[0]
-    assert '"city" TEXT  (original name: "City")' in prompt
-    assert '(original name: "Amount ($)")' in prompt
+    assert "\n  city TEXT\n" in prompt
+    assert 'original name "Amount ($)"' in prompt
     assert prompt.endswith("Question: Total amount by city")  # trimmed
 
 
@@ -152,17 +156,85 @@ def test_no_value_from_the_tables_reaches_the_ai(client: TestClient, fake_ai: Fa
     assert "Zlatohrad" in client.post(chat, json={"question": "all"}).text  # the user sees them
     fake_ai.answer = "SELECT nope FROM sales"  # fails before it reads any data
     client.post(chat, json={"question": "broken"})
+    fake_ai.answer = "SELECT price FROM sales WHERE status IN ('shipped', 'sent')"
+    aligned = client.post(chat, json={"question": "sent ones"}).json()["result"]
+    assert "'Shipped'" in aligned["sql"]  # as stored; only the user gets this version
+    fake_ai.answer = "SELECT price FROM sales WHERE town = 'Atlantis'"
+    notes = client.post(chat, json={"question": "atlantis"}).json()["result"]["notes"]
+    assert notes == ['No row has "Atlantis" in town. It has: Modrany, Zlatohrad.']
     fake_ai.answer = "SELECT json_extract('{}', town) FROM sales"  # the error quotes a value
     error = client.post(chat, json={"question": "worse"}).json()["error"]
     assert "Zlatohrad" in error["message"]
 
-    assert len(fake_ai.prompts) == 5  # three questions and two requests to fix the SQL
+    assert len(fake_ai.prompts) == 8  # five questions; three queries went back
     assert "no such column: nope" in fake_ai.prompts[2]
-    assert "fails on some stored values" in fake_ai.prompts[4]
+    assert "no row at all meets these conditions:\n- town = 'Atlantis'" in fake_ai.prompts[5]
+    assert "status IN ('shipped', 'sent')" in fake_ai.prompts[6]  # history, as the AI wrote it
+    assert "fails on some stored values" in fake_ai.prompts[7]
     sent = "\n".join(fake_ai.prompts + fake_ai.system_prompts)
-    assert '"sold_on" TEXT  (original name: "Sold on")  (dates, YYYY-MM-DD)' in sent
+    assert "sold_on TEXT, dates YYYY-MM-DD" in sent
     for value in ("Zlatohrad", "Modrany", "Shipped", "Lost", "48151", "34277", "2019", "2018"):
-        assert value.lower() not in sent.lower()
+        assert value not in sent
+
+
+@pytest.mark.parametrize(
+    ("sql", "rows"),
+    [
+        ('SELECT SUM("Amount ($)") AS total FROM sales', [[430]]),
+        ('SELECT s."Amount ($)" AS a FROM sales AS s WHERE s."amount ($)" > 200', [[250]]),
+        # The name of a result column stays what it is.
+        (
+            'SELECT city, -SUM(amount) AS "Amount ($)" FROM sales GROUP BY city '
+            'ORDER BY "Amount ($)"',
+            [["Brno", -250], ["Prague", -180]],
+        ),
+    ],
+)
+def test_headers_of_the_file_work_as_column_names(
+    client: TestClient, fake_ai: FakeAI, sql: str, rows: list
+) -> None:
+    workspace_id = workspace_with_sales(client)
+    fake_ai.answer = sql
+    assert ask(client, workspace_id, "?").json()["rows"] == rows
+    assert len(fake_ai.prompts) == 1
+
+
+def test_a_value_that_is_not_found_gets_a_second_query(client: TestClient, fake_ai: FakeAI) -> None:
+    workspace_id = workspace_with_sales(client)
+    fake_ai.answer = "SELECT COUNT(*) AS n FROM sales WHERE city = 'Praha'"
+    fake_ai.match = "SELECT COUNT(*) AS n FROM sales WHERE city IN ('Praha', 'Prague')"
+
+    body = ask(client, workspace_id, "how many in Praha").json()
+
+    assert body["rows"] == [[2]]
+    assert body["notes"] == []
+    assert len(fake_ai.prompts) == 2
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        "SELECT COUNT(*) AS n FROM sales WHERE city = 'Praha'",
+        "SELECT COUNT(*) AS n FROM sales WHERE city = 'Praga'",
+        "SELECT nope FROM sales",
+        "DROP TABLE sales",
+        "CANNOT_ANSWER: no such city",
+        AppError(ErrorCode.AI_ERROR, "quota reached", 502),
+    ],
+)
+def test_a_second_query_that_is_no_better_is_ignored(
+    client: TestClient, fake_ai: FakeAI, second: str | AppError
+) -> None:
+    workspace_id = workspace_with_sales(client)
+    fake_ai.answer = "SELECT COUNT(*) AS n FROM sales WHERE city = 'Praha'"
+    fake_ai.match = second
+
+    body = ask(client, workspace_id, "how many in Praha").json()
+
+    assert body["rows"] == [[0]]
+    assert "'Praha'" in body["sql"]
+    assert body["notes"] == ['No row has "Praha" in city. It has: Brno, Prague.']
+    assert len(fake_ai.prompts) == 2
 
 
 def test_fixed_sql_is_guarded_too(client: TestClient, fake_ai: FakeAI) -> None:

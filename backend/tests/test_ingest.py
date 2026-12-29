@@ -314,3 +314,9 @@ def test_schema_recognizes_dates(db_path: Path, column: list[str], expected: str
     rows = "\n".join(f"{i},{value}" for i, value in enumerate(column))
     ingest_files(db_path, [csv_file("t.csv", f"id,value\n{rows}\n")])
     assert SQLiteDatabase(db_path).get_schema()[0].columns[1].date_format == expected
+
+
+def test_schema_marks_columns_with_empty_cells(db_path: Path) -> None:
+    ingest_files(db_path, [csv_file("t.csv", "id,rating,city\n1,,Brno\n2,5,Prague\n")])
+    columns = SQLiteDatabase(db_path).get_schema()[0].columns
+    assert [column.has_empty for column in columns] == [False, True, False]

@@ -124,6 +124,13 @@ describe("asking questions", () => {
     expect(await screen.findByText("Adds up all sales, refunds included.")).toBeVisible();
   });
 
+  it("says when a value from the question is not in the data", async () => {
+    const note = 'No row has "canceled" in status. It has: Cancelled, Delivered.';
+    await renderWithData(() => result({ columns: ["n"], rows: [[0]], notes: [note] }));
+    await ask("How many were canceled?");
+    expect(await screen.findByText(note)).toBeVisible();
+  });
+
   it("draws a chart only when asked to", async () => {
     await renderWithData(() => result());
     await ask("Total amount by city");
