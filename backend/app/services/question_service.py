@@ -43,10 +43,9 @@ def answer_question(
     except AppError as failure:
         if not failure.fixable_sql:
             raise
+        reason = failure.message_for_ai or failure.message
         try:
-            fixed = ai.fix_sql(
-                database.dialect, schema, question, query.sql, failure.message, history
-            )
+            fixed = ai.fix_sql(database.dialect, schema, question, query.sql, reason, history)
         except AppError as exc:
             if exc.status_code == _CANNOT_ANSWER_STATUS:
                 raise  # the model's reason says more than the SQL error

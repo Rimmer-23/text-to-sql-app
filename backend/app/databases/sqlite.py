@@ -24,10 +24,12 @@ from app.services.workspace_service import COLUMNS_META_TABLE
 
 _SAMPLE_ROWS = 3
 
-# A text column with a few short, repeating values (a status, a category) is listed in full:
-# three sample rows rarely show every value, and the AI would guess the spelling of the rest.
-_MAX_LISTED_VALUES = 20
-_MAX_LISTED_VALUE_CHARS = 80
+# SQLite has no date type: dates are TEXT, written by ingest_service in one of these formats.
+_DAY = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]"
+_DATE_PATTERNS = {
+    "YYYY-MM-DD": _DAY,
+    "YYYY-MM-DD HH:MM:SS": f"{_DAY} [0-9][0-9]:[0-9][0-9]:[0-9][0-9]",
+}
 
 # Call the timeout check roughly every this many SQLite VM instructions. Small enough to
 # catch a runaway query promptly, large enough not to measurably slow queries down.
@@ -41,15 +43,14 @@ _MAX_VALUE_BYTES = 10 * 1024 * 1024
 
 
 SQLITE = Dialect(
-    name="SQLite",
+    name=f"SQLite {sqlite3.sqlite_version}",
     sqlglot_name="sqlite",
     # pragma_* table-valued functions expose the whole schema: `pragma_table_list` lists service
     # tables too, which the AI and users must not see.
     hidden_prefixes=("sqlite_", "pragma_"),
-    date_rules="""\
-- Dates are stored as ISO strings ('YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS'); use SQLite date \
-functions such as strftime() and date().""",
-    function_rules="""\
+    prompt_rules="""\
+- Dates are stored as text, in the format given next to the column; use SQLite date functions \
+such as strftime() and date().
 - SQLite has no MEDIAN function: number the non-NULL values with ROW_NUMBER(), count them with \
 COUNT(*) OVER (), and average the two middle ones (the single middle one if the count is odd).
 - SQLite has no quarter function either: the quarter of a date is \
@@ -104,7 +105,11 @@ class SQLiteDatabase(Database):
             )
 
             cursor = conn.cursor()
+            compiled = False
             try:
+                # Compiles the query without running it: an error here is about the SQL alone.
+                cursor.execute(f"EXPLAIN {query.sql}")
+                compiled = True
                 cursor.execute(query.sql)
                 fetched = cursor.fetchall()
             except sqlite3.OperationalError as exc:
@@ -112,6 +117,8 @@ class SQLiteDatabase(Database):
                     raise AppError(ErrorCode.SQL_EXECUTION_ERROR, "Query timed out", 400) from exc
                 error = AppError(ErrorCode.SQL_EXECUTION_ERROR, str(exc), 400)
                 error.fixable_sql = True
+                if compiled:  # it met the data, and may quote it: "bad JSON path: 'Prague'"
+                    error.message_for_ai = "The query is valid, but fails on some stored values"
                 raise error from exc
             except sqlite3.Error as exc:
                 raise AppError(ErrorCode.SQL_EXECUTION_ERROR, str(exc), 400) from exc
@@ -141,7 +148,7 @@ def _read_table(
             name=name,
             original_name=original_names.get((table, name), name),
             type=col_type,
-            values=_get_listed_values(conn, quoted, name) if col_type == "TEXT" else [],
+            date_format=_get_date_format(conn, quoted, name) if col_type == "TEXT" else None,
         )
         for _, name, col_type, *_ in conn.execute(f"PRAGMA table_info({quoted})")
     ]
@@ -152,21 +159,19 @@ def _read_table(
     return SchemaTable(name=table, row_count=row_count, columns=columns, sample_rows=samples)
 
 
-def _get_listed_values(conn: sqlite3.Connection, quoted_table: str, column: str) -> list[str]:
-    """All values of a category-like column, or [] if it holds names, IDs or free text."""
+def _get_date_format(conn: sqlite3.Connection, quoted_table: str, column: str) -> str | None:
+    """The format shared by all values of a column that holds dates, otherwise None."""
     quoted = _quote(column)
-    values = [
-        row[0]
-        for row in conn.execute(
-            f"SELECT DISTINCT {quoted} FROM {quoted_table} WHERE {quoted} IS NOT NULL LIMIT ?",
-            (_MAX_LISTED_VALUES + 1,),
-        )
-    ]
-    if len(values) > _MAX_LISTED_VALUES or any(len(v) > _MAX_LISTED_VALUE_CHARS for v in values):
-        return []
-    # In a small table, names and emails are few as well, but they don't repeat.
-    filled = conn.execute(f"SELECT COUNT({quoted}) FROM {quoted_table}").fetchone()[0]
-    return sorted(values) if filled >= 2 * len(values) else []
+    for date_format, pattern in _DATE_PATTERNS.items():
+        # The first check ends at the first other value, so ordinary text costs almost nothing.
+        only_dates = conn.execute(
+            f"SELECT NOT EXISTS (SELECT 1 FROM {quoted_table} WHERE {quoted} NOT GLOB ?1) "
+            f"AND EXISTS (SELECT 1 FROM {quoted_table} WHERE {quoted} GLOB ?1)",
+            (pattern,),
+        ).fetchone()[0]
+        if only_dates:
+            return date_format
+    return None
 
 
 def _quote(identifier: str) -> str:

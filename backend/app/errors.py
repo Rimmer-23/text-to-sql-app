@@ -28,6 +28,8 @@ class AppError(Exception):
         # The SQL is merely broken (syntax, unknown column), so asking the AI to fix it makes
         # sense. Stays False for blocked queries: the AI must not be helped around the guard.
         self.fixable_sql = False
+        # Sent to the AI in place of the message when that may quote values from the user's tables.
+        self.message_for_ai: str | None = None
 
 
 def _error_response(

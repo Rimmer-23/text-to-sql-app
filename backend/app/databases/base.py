@@ -5,7 +5,7 @@ the implementation, so supporting another database means adding one module next 
 """
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, ClassVar
 
 
@@ -13,14 +13,12 @@ from typing import Any, ClassVar
 class Dialect:
     """How one engine's SQL differs, for the guard and for the prompt."""
 
-    name: str  # as the AI knows it
+    name: str  # with the version: what the AI is told about the database
     sqlglot_name: str
     # Tables and functions, in lower case, that expose the engine's own catalog. Service tables
     # of this app (prefix `_`) are hidden in every dialect, see is_service_table.
     hidden_prefixes: tuple[str, ...]
-    # Lines for the prompt's list of rules.
-    date_rules: str
-    function_rules: str
+    prompt_rules: str  # lines for the prompt's list of rules
 
 
 @dataclass
@@ -28,7 +26,7 @@ class SchemaColumn:
     name: str
     original_name: str
     type: str
-    values: list[str] = field(default_factory=list)  # all distinct values; empty = not listed
+    date_format: str | None = None  # such as YYYY-MM-DD, if the column holds dates as text
 
 
 @dataclass

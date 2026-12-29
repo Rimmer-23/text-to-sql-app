@@ -127,8 +127,7 @@ POSTGRES = Dialect(
     name="PostgreSQL",
     sqlglot_name="postgres",
     hidden_prefixes=("pg_",),
-    date_rules="",
-    function_rules="",
+    prompt_rules="",
 )
 
 

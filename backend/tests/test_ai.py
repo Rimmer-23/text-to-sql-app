@@ -1,3 +1,4 @@
+import sqlite3
 from types import SimpleNamespace
 
 import pytest
@@ -7,7 +8,7 @@ from app.ai.base import AIProvider, GeneratedQuery, extract_sql, parse_answer
 from app.ai.factory import _build_provider
 from app.ai.gemini import GeminiProvider
 from app.ai.prompts import PastQuestion, build_fix_prompt, build_system_prompt, build_user_prompt
-from app.databases.base import SchemaColumn, SchemaTable
+from app.databases.base import Dialect, SchemaColumn, SchemaTable
 from app.databases.sqlite import SQLITE
 from app.errors import AppError, ErrorCode
 
@@ -18,7 +19,7 @@ SALES = SchemaTable(
         SchemaColumn(name="city", original_name="City", type="TEXT"),
         SchemaColumn(name="amount", original_name="amount", type="INTEGER"),
     ],
-    sample_rows=[["Praha", 100], ["x" * 500, 250]],
+    sample_rows=[["Praha", 100], ["Brno", 250]],
 )
 
 
@@ -85,12 +86,11 @@ def test_empty_answer_is_an_error(raw: str) -> None:
 # --- prompt -----------------------------------------------------------------------------
 
 
-def test_prompt_contains_schema_original_names_samples_and_question() -> None:
+def test_prompt_contains_schema_original_names_and_question() -> None:
     prompt = build_user_prompt([SALES], "Top cities by amount")
     assert 'Table "sales" (2 rows)' in prompt
     assert '"city" TEXT  (original name: "City")' in prompt
     assert '"amount" INTEGER\n' in prompt  # no redundant original name
-    assert '["Praha", 100]' in prompt
     assert prompt.endswith("Question: Top cities by amount")
 
 
@@ -104,20 +104,21 @@ def test_prompt_includes_the_conversation_only_when_there_is_one() -> None:
     assert "conversation" not in build_user_prompt([SALES], "sort it")
 
 
-def test_prompt_lists_all_values_of_category_columns() -> None:
-    status = SchemaColumn(
-        name="status", original_name="Status", type="TEXT", values=["Cancelled", 'On "hold"']
-    )
-    orders = SchemaTable(name="orders", row_count=9, columns=[status], sample_rows=[])
+def test_prompt_gives_the_format_of_dates() -> None:
+    day = SchemaColumn("day", original_name="Day", type="TEXT", date_format="YYYY-MM-DD")
+    orders = SchemaTable(name="orders", row_count=9, columns=[day], sample_rows=[])
     prompt = build_user_prompt([orders], "q")
-    assert r'(original name: "Status")  (all values: ["Cancelled", "On \"hold\""])' in prompt
-    assert "all values" not in build_user_prompt([SALES], "q")
+    assert '"day" TEXT  (original name: "Day")  (dates, YYYY-MM-DD)' in prompt
+    assert "(dates" not in build_user_prompt([SALES], "q")
 
 
-def test_prompt_truncates_long_sample_values() -> None:
-    prompt = build_user_prompt([SALES], "q")
-    assert "x" * 81 not in prompt
-    assert "x" * 80 + "…" in prompt
+def test_system_prompt_describes_the_database_it_is_given() -> None:
+    assert f"Database: SQLite {sqlite3.sqlite_version}\n" in build_system_prompt(SQLITE)
+    other = Dialect("Other 1.0", "", hidden_prefixes=(), prompt_rules="- Its own rule.")
+    prompt = build_system_prompt(other)
+    assert "Database: Other 1.0\n" in prompt
+    assert "\n- Its own rule.\n" in prompt
+    assert "SQLite" not in prompt
 
 
 def test_generate_sql_sends_system_and_user_prompt_and_cleans_answer() -> None:

@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,9 +18,11 @@ class FakeAI(AIProvider):
         self.answer = "SELECT 1"
         self.fix: str | AppError | None = None  # answer to a request to fix SQL, if different
         self.prompts: list[str] = []
+        self.system_prompts: list[str] = []
 
     def complete(self, system_prompt: str, user_prompt: str) -> str:
         self.prompts.append(user_prompt)
+        self.system_prompts.append(system_prompt)
         if self.fix is not None and "Your previous query failed" in user_prompt:
             if isinstance(self.fix, AppError):
                 raise self.fix
@@ -129,6 +132,37 @@ def test_broken_sql_is_fixed_by_the_ai(
     assert second.startswith(first)  # same schema and question
     assert broken in second
     assert error in second
+
+
+def test_no_value_from_the_tables_reaches_the_ai(client: TestClient, fake_ai: FakeAI) -> None:
+    workspace_id = client.post("/api/workspaces").json()["workspace_id"]
+    csv = (
+        "Town,Status,Price,Sold on\n"
+        "Zlatohrad,Shipped,48151.62,2019-03-07\n"
+        "Zlatohrad,Shipped,48151.62,2019-03-07\n"
+        "Modrany,Lost,34277.99,2018-11-23\n"
+    )
+    client.post(
+        f"/api/workspaces/{workspace_id}/files",
+        files=[("files", ("sales.csv", csv.encode(), "text/csv"))],
+    )
+    chat = f"/api/workspaces/{workspace_id}/chats/{uuid4()}/messages"
+
+    fake_ai.answer = "SELECT * FROM sales"
+    assert "Zlatohrad" in client.post(chat, json={"question": "all"}).text  # the user sees them
+    fake_ai.answer = "SELECT nope FROM sales"  # fails before it reads any data
+    client.post(chat, json={"question": "broken"})
+    fake_ai.answer = "SELECT json_extract('{}', town) FROM sales"  # the error quotes a value
+    error = client.post(chat, json={"question": "worse"}).json()["error"]
+    assert "Zlatohrad" in error["message"]
+
+    assert len(fake_ai.prompts) == 5  # three questions and two requests to fix the SQL
+    assert "no such column: nope" in fake_ai.prompts[2]
+    assert "fails on some stored values" in fake_ai.prompts[4]
+    sent = "\n".join(fake_ai.prompts + fake_ai.system_prompts)
+    assert '"sold_on" TEXT  (original name: "Sold on")  (dates, YYYY-MM-DD)' in sent
+    for value in ("Zlatohrad", "Modrany", "Shipped", "Lost", "48151", "34277", "2019", "2018"):
+        assert value.lower() not in sent.lower()
 
 
 def test_fixed_sql_is_guarded_too(client: TestClient, fake_ai: FakeAI) -> None:
