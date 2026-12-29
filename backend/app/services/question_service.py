@@ -37,14 +37,16 @@ def answer_question(
             exc.sql = query.sql  # show the user what the AI wrote when it is blocked or fails
             raise
 
-    query = ai.generate_sql(schema, question, history)
+    query = ai.generate_sql(database.dialect, schema, question, history)
     try:
         return run(query)
     except AppError as failure:
         if not failure.fixable_sql:
             raise
         try:
-            fixed = ai.fix_sql(schema, question, query.sql, failure.message, history)
+            fixed = ai.fix_sql(
+                database.dialect, schema, question, query.sql, failure.message, history
+            )
         except AppError as exc:
             if exc.status_code == _CANNOT_ANSWER_STATUS:
                 raise  # the model's reason says more than the SQL error

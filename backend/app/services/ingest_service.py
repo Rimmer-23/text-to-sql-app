@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from app.databases.sqlite import is_service_table
+from app.databases.sqlite import is_internal_table
 from app.errors import AppError, ErrorCode
 from app.services.workspace_service import COLUMNS_META_TABLE
 from app.utils.naming import make_unique, normalize_column_name, normalize_table_name
@@ -102,7 +102,7 @@ def delete_table(db_path: Path, table_name: str) -> None:
         exists = conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table_name,)
         ).fetchone()
-        if exists is None or is_service_table(table_name):
+        if exists is None or is_internal_table(table_name):
             raise AppError(ErrorCode.TABLE_NOT_FOUND, f"Table '{table_name}' not found", 404)
 
         _ensure_sample_list(conn)

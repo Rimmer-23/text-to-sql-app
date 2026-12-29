@@ -10,7 +10,15 @@ import sys
 import time
 from pathlib import Path
 
-from app.databases.base import Database, PreparedQuery, QueryResult, SchemaColumn, SchemaTable
+from app.databases.base import (
+    Database,
+    Dialect,
+    PreparedQuery,
+    QueryResult,
+    SchemaColumn,
+    SchemaTable,
+    is_service_table,
+)
 from app.errors import AppError, ErrorCode
 from app.services.workspace_service import COLUMNS_META_TABLE
 
@@ -32,11 +40,31 @@ _PROGRESS_HANDLER_INTERVAL = 1000
 _MAX_VALUE_BYTES = 10 * 1024 * 1024
 
 
-def is_service_table(name: str) -> bool:
-    return name.startswith("_") or name.lower().startswith("sqlite_")
+SQLITE = Dialect(
+    name="SQLite",
+    sqlglot_name="sqlite",
+    # pragma_* table-valued functions expose the whole schema: `pragma_table_list` lists service
+    # tables too, which the AI and users must not see.
+    hidden_prefixes=("sqlite_", "pragma_"),
+    date_rules="""\
+- Dates are stored as ISO strings ('YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS'); use SQLite date \
+functions such as strftime() and date().""",
+    function_rules="""\
+- SQLite has no MEDIAN function: number the non-NULL values with ROW_NUMBER(), count them with \
+COUNT(*) OVER (), and average the two middle ones (the single middle one if the count is odd).
+- SQLite has no quarter function either: the quarter of a date is \
+(CAST(strftime('%m', date) AS INTEGER) + 2) / 3, from 1 to 4.""",
+)
+
+
+def is_internal_table(name: str) -> bool:
+    """The app's service tables and SQLite's own, such as `sqlite_sequence`."""
+    return is_service_table(name) or name.lower().startswith("sqlite_")
 
 
 class SQLiteDatabase(Database):
+    dialect = SQLITE
+
     def __init__(self, path: Path) -> None:
         self._path = path
 
@@ -48,7 +76,7 @@ class SQLiteDatabase(Database):
                 for row in conn.execute(
                     "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
                 )
-                if not is_service_table(row[0])
+                if not is_internal_table(row[0])
             ]
             original_names: dict[tuple[str, str], str] = {
                 (table, column): original

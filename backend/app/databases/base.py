@@ -6,7 +6,21 @@ the implementation, so supporting another database means adding one module next 
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, ClassVar
+
+
+@dataclass(frozen=True)
+class Dialect:
+    """How one engine's SQL differs, for the guard and for the prompt."""
+
+    name: str  # as the AI knows it
+    sqlglot_name: str
+    # Tables and functions, in lower case, that expose the engine's own catalog. Service tables
+    # of this app (prefix `_`) are hidden in every dialect, see is_service_table.
+    hidden_prefixes: tuple[str, ...]
+    # Lines for the prompt's list of rules.
+    date_rules: str
+    function_rules: str
 
 
 @dataclass
@@ -48,7 +62,14 @@ class QueryResult:
     explanation: str | None = None  # set by question_service: only the AI knows what it meant
 
 
+def is_service_table(name: str) -> bool:
+    """Tables the app keeps for itself: never shown to the user or the AI, never queried."""
+    return name.startswith("_")
+
+
 class Database(ABC):
+    dialect: ClassVar[Dialect]
+
     @abstractmethod
     def get_schema(self) -> list[SchemaTable]:
         """User tables with columns, types, original column names, row count and sample rows.

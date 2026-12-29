@@ -2,7 +2,7 @@
 
 The AI's output is untrusted input. This module parses it with sqlglot and accepts only a
 single, read-only SELECT (CTEs and set operations such as UNION are fine) that doesn't
-reference service tables, then rewrites its LIMIT to respect `max_rows`.
+reference service tables or the engine's catalog, then rewrites its LIMIT to respect `max_rows`.
 
 The database's read-only connection (`app/databases`) is a second, independent line of defense:
 even a bug here can't turn into a write.
@@ -11,8 +11,7 @@ even a bug here can't turn into a write.
 import sqlglot
 from sqlglot import exp
 
-from app.databases.base import PreparedQuery
-from app.databases.sqlite import is_service_table
+from app.databases.base import Dialect, PreparedQuery, is_service_table
 from app.errors import AppError, ErrorCode
 
 # Node types that must never appear anywhere in the parsed statement. The root-type check
@@ -31,18 +30,18 @@ _FORBIDDEN_NODE_TYPES: tuple[type[exp.Expression], ...] = (
 )
 
 
-def validate_and_prepare(sql: str, max_rows: int) -> PreparedQuery:
+def validate_and_prepare(sql: str, max_rows: int, dialect: Dialect) -> PreparedQuery:
     """Validate `sql` and return it with a row limit enforced.
 
     Raises AppError(SQL_NOT_ALLOWED) for anything but a single read-only SELECT: multiple
-    statements, writes, or references to service tables (`_columns_meta` and friends).
+    statements, writes, or references to hidden tables (`_columns_meta`, `sqlite_master`).
     """
     sql = sql.strip()
     if not sql:
         raise AppError(ErrorCode.SQL_NOT_ALLOWED, "Empty SQL query", 400)
 
     try:
-        statements = [s for s in sqlglot.parse(sql, read="sqlite") if s is not None]
+        statements = [s for s in sqlglot.parse(sql, read=dialect.sqlglot_name) if s is not None]
     except sqlglot.errors.SqlglotError as exc:
         error = AppError(ErrorCode.SQL_NOT_ALLOWED, f"Could not parse SQL: {exc}", 400)
         error.fixable_sql = True
@@ -66,21 +65,15 @@ def validate_and_prepare(sql: str, max_rows: int) -> PreparedQuery:
     # Tables and table-valued functions alike: `FROM pragma_table_list` parses as a Table,
     # `FROM pragma_table_info('x')` as an anonymous function call.
     for node in statement.find_all(exp.Table, exp.Anonymous):
-        if _is_hidden(node.name):
+        if is_service_table(node.name) or node.name.lower().startswith(dialect.hidden_prefixes):
             raise AppError(ErrorCode.SQL_NOT_ALLOWED, f"'{node.name}' is not accessible", 400)
 
     display_limit, probe_limit = _resolve_limits(statement, max_rows)
     return PreparedQuery(
-        sql=statement.limit(probe_limit).sql(dialect="sqlite"),
-        display_sql=statement.limit(display_limit).sql(dialect="sqlite", pretty=True),
+        sql=statement.limit(probe_limit).sql(dialect=dialect.sqlglot_name),
+        display_sql=statement.limit(display_limit).sql(dialect=dialect.sqlglot_name, pretty=True),
         display_limit=display_limit,
     )
-
-
-def _is_hidden(name: str) -> bool:
-    """Service tables, plus pragma_* table-valued functions: they expose the whole schema
-    (`pragma_table_list` lists service tables too), which the AI and users must not see."""
-    return is_service_table(name) or name.lower().startswith("pragma_")
 
 
 def _resolve_limits(statement: exp.Query, max_rows: int) -> tuple[int, int]:

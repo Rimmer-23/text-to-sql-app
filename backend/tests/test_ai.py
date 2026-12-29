@@ -6,8 +6,9 @@ from google.genai import errors as genai_errors
 from app.ai.base import AIProvider, GeneratedQuery, extract_sql, parse_answer
 from app.ai.factory import _build_provider
 from app.ai.gemini import GeminiProvider
-from app.ai.prompts import SYSTEM_PROMPT, PastQuestion, build_fix_prompt, build_user_prompt
+from app.ai.prompts import PastQuestion, build_fix_prompt, build_system_prompt, build_user_prompt
 from app.databases.base import SchemaColumn, SchemaTable
+from app.databases.sqlite import SQLITE
 from app.errors import AppError, ErrorCode
 
 SALES = SchemaTable(
@@ -126,8 +127,10 @@ def test_generate_sql_sends_system_and_user_prompt_and_cleans_answer() -> None:
             return "```sql\nSELECT * FROM sales\n```"
 
     provider = Recorder()
-    assert provider.generate_sql([SALES], "everything") == GeneratedQuery("SELECT * FROM sales")
-    assert provider.calls[0] == SYSTEM_PROMPT
+    assert provider.generate_sql(SQLITE, [SALES], "everything") == GeneratedQuery(
+        "SELECT * FROM sales"
+    )
+    assert provider.calls[0] == build_system_prompt(SQLITE)
     assert "Question: everything" in provider.calls[1]
 
 

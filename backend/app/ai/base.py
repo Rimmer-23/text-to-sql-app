@@ -12,13 +12,13 @@ from dataclasses import dataclass
 
 from app.ai.prompts import (
     SAMPLE_DATA_PROMPT,
-    SYSTEM_PROMPT,
     PastQuestion,
     build_fix_prompt,
     build_sample_data_prompt,
+    build_system_prompt,
     build_user_prompt,
 )
-from app.databases.base import SchemaTable
+from app.databases.base import Dialect, SchemaTable
 from app.errors import AppError, ErrorCode
 
 # The prompt asks the model to start its answer with this when the data can't answer the
@@ -41,14 +41,18 @@ class GeneratedQuery:
 
 class AIProvider(ABC):
     def generate_sql(
-        self, schema: list[SchemaTable], question: str, history: Sequence[PastQuestion] = ()
+        self,
+        dialect: Dialect,
+        schema: list[SchemaTable],
+        question: str,
+        history: Sequence[PastQuestion] = (),
     ) -> GeneratedQuery:
-        return parse_answer(
-            self.complete(SYSTEM_PROMPT, build_user_prompt(schema, question, history))
-        )
+        prompt = build_user_prompt(schema, question, history)
+        return parse_answer(self.complete(build_system_prompt(dialect), prompt))
 
     def fix_sql(
         self,
+        dialect: Dialect,
         schema: list[SchemaTable],
         question: str,
         failed_sql: str,
@@ -56,7 +60,7 @@ class AIProvider(ABC):
         history: Sequence[PastQuestion] = (),
     ) -> GeneratedQuery:
         prompt = build_fix_prompt(schema, question, failed_sql, error, history)
-        return parse_answer(self.complete(SYSTEM_PROMPT, prompt))
+        return parse_answer(self.complete(build_system_prompt(dialect), prompt))
 
     def design_sample_data(self, place: str, activity: str) -> str:
         """A recipe for sample tables that combine two ideas; see sample_data_service."""

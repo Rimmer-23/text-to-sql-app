@@ -1,18 +1,18 @@
-"""Prompts: turning a user's question into a SQLite SELECT, and inventing sample data."""
+"""Prompts: turning a user's question into a SELECT, and inventing sample data."""
 
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from app.databases.base import SchemaTable
+from app.databases.base import Dialect, SchemaTable
 
 # Long sample values only cost tokens: the model needs to see the format, not the content.
 _MAX_SAMPLE_CHARS = 80
 
-SYSTEM_PROMPT = """\
-You are an expert in SQLite. You translate a user's question about their data into exactly \
-one SQLite query.
+_SYSTEM_PROMPT = """\
+You are an expert in {name}. You translate a user's question about their data into exactly \
+one {name} query.
 
 Rules:
 - Write one read-only SELECT statement (WITH ... SELECT is fine). Never modify data.
@@ -20,15 +20,11 @@ Rules:
 - Column names are normalized to lowercase snake_case; when the uploaded file used a different \
 header, it is given next to the column as its original name, and the user will usually refer to \
 columns by those original names.
-- Dates are stored as ISO strings ('YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS'); use SQLite date \
-functions such as strftime() and date().
+{date_rules}
 - Text values are stored exactly as shown in the schema. Where a column lists all its values, \
 map the user's wording (typos, spelling variants, synonyms) to the listed values and use them as \
 written. For other text columns, prefer case-insensitive comparison (LOWER(...) or LIKE).
-- SQLite has no MEDIAN function: number the non-NULL values with ROW_NUMBER(), count them with \
-COUNT(*) OVER (), and average the two middle ones (the single middle one if the count is odd).
-- SQLite has no quarter function either: the quarter of a date is \
-(CAST(strftime('%m', date) AS INTEGER) + 2) / 3, from 1 to 4.
+{function_rules}
 - To count things that meet a condition across several rows, count the rows of a subquery. \
 Students who took both art and music: SELECT COUNT(*) FROM (SELECT student_id FROM lessons \
 WHERE subject IN ('art', 'music') GROUP BY student_id HAVING COUNT(DISTINCT subject) = 2).
@@ -64,6 +60,13 @@ class PastQuestion:
 
     question: str
     sql: str
+
+
+def build_system_prompt(dialect: Dialect) -> str:
+    """The common rules plus what the model has to know about this engine's SQL."""
+    return _SYSTEM_PROMPT.format(
+        name=dialect.name, date_rules=dialect.date_rules, function_rules=dialect.function_rules
+    )
 
 
 def build_user_prompt(

@@ -12,4 +12,5 @@ from app.services.sql_guard import validate_and_prepare
 def run_query(
     database: Database, sql: str, *, max_rows: int, timeout_seconds: float
 ) -> QueryResult:
-    return database.execute(validate_and_prepare(sql, max_rows), timeout_seconds=timeout_seconds)
+    prepared = validate_and_prepare(sql, max_rows, database.dialect)
+    return database.execute(prepared, timeout_seconds=timeout_seconds)
